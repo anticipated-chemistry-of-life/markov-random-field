@@ -70,6 +70,12 @@ def g0_suffix(draw_shape: float) -> str:
     return G0_CORRECT_SUFFIX if draw_shape == 1.0 else f"_g0sweep_a{draw_shape:g}"
 
 
+def topk_suffix(top_k: int) -> str:
+    """The scenario name's suffix for Top-k lists, after `_outside`, which Top-k needs.
+    `..._outside_topk200` is not matched by the glob of the outside family, `..._outside`."""
+    return f"_topk{top_k}"
+
+
 @dataclass
 class ScenarioConfig:
     seed: int = 42
@@ -190,8 +196,18 @@ def build_scenario(out: pathlib.Path, config: ScenarioConfig) -> dict:
         config.gamma,
         config.error_rate,
     )
+    # The Top-k calibration set draws from its own stream, spawned from the seed, so that
+    # it changes none of the draws above or below.
     ms_truth = (
-        M.simulate(rng, latent_field, config.mass_spec, config.ms_options)
+        M.simulate(
+            rng,
+            latent_field,
+            config.mass_spec,
+            config.ms_options,
+            calibration_rng=np.random.default_rng(
+                np.random.SeedSequence(config.seed).spawn(1)[0]
+            ),
+        )
         if config.mass_spec is not None
         else None
     )
@@ -316,6 +332,16 @@ def build_scenario(out: pathlib.Path, config: ScenarioConfig) -> dict:
             )
         if config.ms_options.g0_draw_shape is not None:
             meta["mass_spec"]["g0_draw_shape"] = config.ms_options.g0_draw_shape
+        if config.ms_options.top_k is not None:
+            meta["mass_spec"].update(
+                {
+                    "top_k": config.ms_options.top_k,
+                    "pool_median": config.ms_options.pool_median,
+                    "pool_spread": config.ms_options.pool_spread,
+                    "n_cut_features": ms_truth.n_cut_features,
+                    "n_truths_below_k": ms_truth.n_truths_below_k,
+                }
+            )
     (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
 
     _write_scripts(out, config, ms_truth)

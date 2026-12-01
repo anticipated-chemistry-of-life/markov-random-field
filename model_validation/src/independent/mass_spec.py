@@ -21,11 +21,17 @@ shares no code with the C++:
   correct density is ln 5 + 4 ln x and the log incorrect density is 0. All of these draw
   settings are the fields of `MassSpecOptions`. With `g0_draw_shape` a, a wrong row scores
   Beta(a, 3) and the log incorrect density is written as Beta(1, 3)'s: correct at a = 1,
-  too low on high scores at a > 1.
+  too low on high scores at a > 1;
+* with `top_k` k (SIRIUS-style Top-k), a feature draws a pool of N_f structures, N_f
+  log-normal, and lists only the top min(N_f, k) of its pool by score. A true structure that
+  ranks below k is not listed, but its molecule still counts as detected. The written log
+  densities are then histograms fit on the listed rows of a separate calibration set, as
+  feature-probabilities fits its densities.
 
 rho = lambda / N, N being the number of molecule leaves plus the pool, and tau = p_o / (1 - p_o):
-a consequence of the story, not a choice (the README derives them). The inference run is
-given rho and tau and nothing else of this module's truth.
+a consequence of the story, not a choice (the README derives them). Top-k breaks the
+derivation, and the scenario keeps these values. The inference run is given rho and tau and
+nothing else of this module's truth.
 """
 
 from __future__ import annotations
@@ -33,6 +39,7 @@ from __future__ import annotations
 import math
 import pathlib
 from dataclasses import dataclass
+from statistics import NormalDist
 
 import numpy as np
 import pandas as pd
@@ -80,20 +87,63 @@ class MassSpecOptions:
     Beta(1, 3) log density at each row's score, whatever `a` is. 1 is a correct non-flat
     incorrect density. Above 1, decoys score higher than the written density says. `None`
     leaves `incorrect_shape` and `log_incorrect_density` in charge."""
+    top_k: int | None = None
+    """k: a feature draws a pool of N_f structures and lists the top min(N_f, k) of it by
+    score. N_f is log-normal with median `pool_median` and the spread that cuts `cut_share`
+    of the features, clipped to 1 and to the number of structures. The written log densities
+    are histograms fit on the listed rows of a calibration set. Needs the outside pool, so
+    that a pool can be larger than the molecule leaves. `None` lists every proposed structure,
+    and n_f ~ Uniform{1..max_candidates}."""
+    pool_median: float = 40.0
+    """The median of the log-normal N_f under `top_k`."""
+    cut_share: float = 0.15
+    """The share of features whose pool is longer than k, near the real export's 14.1%."""
+    calibration_features: int = 10_000
+    """The features of the calibration set the densities are fit on, under `top_k`."""
 
     def __post_init__(self) -> None:
-        if self.g0_draw_shape is None:
+        if self.g0_draw_shape is not None:
+            if not (math.isfinite(self.g0_draw_shape) and self.g0_draw_shape >= 1.0):
+                raise ValueError(
+                    f"g0_draw_shape must be finite and >= 1, not {self.g0_draw_shape}: below 1 "
+                    "decoys would score lower than the written Beta(1, 3) says."
+                )
+            if self.incorrect_shape != 1.0 or self.log_incorrect_density != 0.0:
+                raise ValueError(
+                    "g0_draw_shape sets the incorrect density, so incorrect_shape and "
+                    "log_incorrect_density must keep their defaults."
+                )
+        if self.top_k is None:
             return
-        if not (math.isfinite(self.g0_draw_shape) and self.g0_draw_shape >= 1.0):
+        if self.outside_pool <= 0:
             raise ValueError(
-                f"g0_draw_shape must be finite and >= 1, not {self.g0_draw_shape}: below 1 "
-                "decoys would score lower than the written Beta(1, 3) says."
+                "top_k needs an outside pool, so that a pool can be larger than the leaves."
             )
-        if self.incorrect_shape != 1.0 or self.log_incorrect_density != 0.0:
+        if not self.top_k > self.pool_median > 0.0:
             raise ValueError(
-                "g0_draw_shape sets the incorrect density, so incorrect_shape and "
-                "log_incorrect_density must keep their defaults."
+                f"top_k ({self.top_k}) must be above the pool median ({self.pool_median}), "
+                "which must be positive, or no spread cuts the share."
             )
+        if not 0.0 < self.cut_share < 0.5:
+            raise ValueError(f"cut_share must lie in (0, 0.5), not {self.cut_share}.")
+        if self.calibration_features < 1:
+            raise ValueError("The calibration set needs at least one feature.")
+        if (
+            self.g0_draw_shape is not None
+            or self.log_incorrect_density != 0.0
+            or self.max_candidates != 20
+        ):
+            raise ValueError(
+                "top_k draws the pool sizes and writes fitted densities, so g0_draw_shape, "
+                "log_incorrect_density and max_candidates must keep their defaults."
+            )
+
+    @property
+    def pool_spread(self) -> float:
+        """The sd of ln N_f under `top_k`: the one at which P(N_f > k) is `cut_share`."""
+        assert self.top_k is not None
+        z = NormalDist().inv_cdf(1.0 - self.cut_share)
+        return math.log(self.top_k / self.pool_median) / z
 
 
 G0_SHAPE_B = 3.0
@@ -105,6 +155,62 @@ def written_log_g0(x: np.ndarray) -> np.ndarray:
     """The Beta(1, 3) log density, ln 3 + 2 ln(1 - x): the written incorrect density of a
     scenario with `g0_draw_shape`."""
     return np.log(G0_SHAPE_B) + (G0_SHAPE_B - 1.0) * np.log1p(-x)
+
+
+DENSITY_BINS = 20
+"""The fixed number of equal bins on [0, 1] of a fitted density histogram."""
+DENSITY_FLOOR = 1e-3
+"""The density an empty bin of a fitted histogram gets, so every written log density is
+finite."""
+
+
+@dataclass(frozen=True)
+class Calibration:
+    """The listed rows of the calibration set: features drawn like the scenario's, each of
+    a true structure, as feature-probabilities' ground-truth features are."""
+
+    scores: np.ndarray
+    """The score of every listed row."""
+    is_true: np.ndarray
+    """Whether each listed row is its feature's true structure."""
+    list_lengths: np.ndarray
+    """The listed rows of each feature."""
+    pool_sizes: np.ndarray
+    """N_f of each feature, before the cut."""
+
+
+def _density_bin(x: np.ndarray) -> np.ndarray:
+    """The bin of each score in [0, 1], the last bin closed, as `np.histogram` bins it."""
+    edges = np.linspace(0.0, 1.0, DENSITY_BINS + 1)
+    return np.clip(np.searchsorted(edges, x, side="right") - 1, 0, DENSITY_BINS - 1)
+
+
+def _log_histogram(x: np.ndarray) -> np.ndarray:
+    """The log density of `x` per bin, with `DENSITY_FLOOR` in an empty bin."""
+    counts = np.bincount(_density_bin(x), minlength=DENSITY_BINS)
+    density = counts * DENSITY_BINS / max(len(x), 1)
+    return np.log(np.where(counts > 0, density, DENSITY_FLOOR))
+
+
+@dataclass(frozen=True)
+class HistogramDensities:
+    """The written g1 and g0 of a Top-k scenario: histograms of the calibration set's
+    listed true rows and listed wrong rows."""
+
+    log_g1: np.ndarray
+    log_g0: np.ndarray
+
+    @classmethod
+    def fit(cls, calibration: Calibration) -> HistogramDensities:
+        return cls(
+            log_g1=_log_histogram(calibration.scores[calibration.is_true]),
+            log_g0=_log_histogram(calibration.scores[~calibration.is_true]),
+        )
+
+    def at(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Log g1 and log g0 at each score."""
+        bins = _density_bin(x)
+        return self.log_g1[bins], self.log_g0[bins]
 
 
 FILTER_PARAMETER = "filter_proba"
@@ -139,12 +245,28 @@ class Feature:
     extract: str
     feature: str
     candidates: np.ndarray
-    """Structure numbers of the proposed structures: molecule leaves, then outside molecules."""
+    """Structure numbers of the proposed structures: molecule leaves, then outside molecules.
+    Under Top-k, only the listed ones."""
+    scores: np.ndarray
+    """The score of each proposed structure."""
     log_correct: np.ndarray
     log_incorrect: np.ndarray
     """The `log_incorrect_density` column as written, one value per row."""
     true_molecule: int | None
-    """`None`: an unknown feature, which has no true row."""
+    """The structure that made the feature; `None` for an unknown feature. Under Top-k it can
+    be missing from `candidates`, and it still counts as detected."""
+    true_score: float | None
+    """The score of the true structure, listed or not; `None` for an unknown feature."""
+    pool_size: int
+    """N_f before the cut: `len(candidates)` unless Top-k cut the pool."""
+
+    @property
+    def listed_truth(self) -> int | None:
+        """The structure that is the right answer: the true one if it is listed, else `None`,
+        the answer `<unlisted>`."""
+        if self.true_molecule is None or self.true_molecule not in self.candidates:
+            return None
+        return self.true_molecule
 
 
 @dataclass
@@ -159,6 +281,10 @@ class MassSpecTruth:
     """p_o: the probability that an outside molecule is detected in a run. 0 without a pool."""
     features: list[Feature]
     species_with_runs: np.ndarray
+    densities: HistogramDensities | None = None
+    """The written densities under Top-k."""
+    calibration: Calibration | None = None
+    """The calibration set the densities are fit on, under Top-k."""
 
     @property
     def outside_rate(self) -> float:
@@ -175,6 +301,18 @@ class MassSpecTruth:
         )
 
     @property
+    def n_cut_features(self) -> int:
+        """The features whose pool is longer than the list."""
+        return sum(f.pool_size > len(f.candidates) for f in self.features)
+
+    @property
+    def n_truths_below_k(self) -> int:
+        """The features of a detected structure that Top-k left unlisted."""
+        return sum(
+            f.true_molecule is not None and f.listed_truth is None for f in self.features
+        )
+
+    @property
     def n_runs(self) -> int:
         return len(self.species_with_runs) * self.layout.runs_per_species
 
@@ -185,18 +323,28 @@ def simulate(
     layout: Layout,
     options: MassSpecOptions = MassSpecOptions(),
     contamination: float = CONTAMINATION,
+    calibration_rng: np.random.Generator | None = None,
 ) -> MassSpecTruth:
     """Draw the filter probabilities, then every run's features, under `field`.
 
-    `field` is `[species_leaf, molecule_leaf]`.
+    `field` is `[species_leaf, molecule_leaf]`. Under Top-k the calibration set draws from
+    `calibration_rng`, its own stream, so that it leaves every draw from `rng` as it is.
     """
     n_species, n_molecules = field.shape
     n_structures = n_molecules + options.outside_pool
-    if n_structures < options.max_candidates:
+    if options.top_k is None:
+        if n_structures < options.max_candidates:
+            raise ValueError(
+                f"A feature can propose {options.max_candidates} structures, so the molecule "
+                f"leaves and the outside pool need that many together; they have {n_structures}."
+            )
+    elif n_structures <= options.top_k:
         raise ValueError(
-            f"A feature can propose {options.max_candidates} structures, so the molecule "
-            f"leaves and the outside pool need that many together; they have {n_structures}."
+            f"Top-k cuts the pools longer than k = {options.top_k}, so the molecule leaves and "
+            f"the outside pool need more than k together; they have {n_structures}."
         )
+    elif calibration_rng is None:
+        raise ValueError("Top-k fits its densities on a calibration set, which needs its own rng.")
     if layout.n_species_with_runs is None:
         species_with_runs = np.arange(n_species)
     else:
@@ -232,6 +380,11 @@ def simulate(
                 f"a run expects: every outside molecule would be detected."
             )
 
+    calibration = densities = None
+    if options.top_k is not None:
+        calibration = _calibrate(calibration_rng, options, n_structures)
+        densities = HistogramDensities.fit(calibration)
+
     features: list[Feature] = []
     for row, species in enumerate(species_with_runs):
         for run in range(layout.runs_per_species):
@@ -247,7 +400,7 @@ def simulate(
             for number, source in enumerate(rng.permutation(sources)):
                 features.append(
                     _draw_feature(
-                        rng, options, int(species), f"extract_{run + 1}",
+                        rng, options, densities, int(species), f"extract_{run + 1}",
                         f"feature_{number}", int(source), n_structures,
                     )
                 )
@@ -261,55 +414,114 @@ def simulate(
         outside_detection=outside_detection,
         features=features,
         species_with_runs=species_with_runs,
+        densities=densities,
+        calibration=calibration,
     )
+
+
+def _calibrate(
+    rng: np.random.Generator, options: MassSpecOptions, n_structures: int
+) -> Calibration:
+    """The calibration set: features drawn and cut as the scenario's are, each of a true
+    structure, of which only the listed rows are kept."""
+    scores, is_true, lengths, pools = [], [], [], []
+    for _ in range(options.calibration_features):
+        source = int(rng.integers(n_structures))
+        candidates, x, _, pool_size = _draw_list(rng, options, source, n_structures)
+        scores.append(x)
+        is_true.append(candidates == source)
+        lengths.append(len(x))
+        pools.append(pool_size)
+    return Calibration(
+        scores=np.concatenate(scores),
+        is_true=np.concatenate(is_true),
+        list_lengths=np.array(lengths),
+        pool_sizes=np.array(pools),
+    )
+
+
+def _draw_pool_size(
+    rng: np.random.Generator, options: MassSpecOptions, n_structures: int
+) -> int:
+    """N_f under Top-k: log-normal, rounded, and clipped to 1 and to the structures there are."""
+    n = round(options.pool_median * math.exp(options.pool_spread * rng.standard_normal()))
+    return min(max(n, 1), n_structures)
+
+
+def _draw_list(
+    rng: np.random.Generator, options: MassSpecOptions, source: int, n_structures: int
+) -> tuple[np.ndarray, np.ndarray, float | None, int]:
+    """The listed structures of a feature of structure `source`, or of an unknown one when
+    `source` is -1, with their scores, the true structure's score, listed or not, and N_f.
+
+    Structures are numbered molecule leaves first, then the outside pool. A feature draws
+    its decoys uniformly from all of them. Under Top-k it lists the top k of its pool.
+    """
+    if options.top_k is None:
+        n_pool = int(rng.integers(1, options.max_candidates + 1))
+    else:
+        n_pool = _draw_pool_size(rng, options, n_structures)
+    if source < 0:
+        candidates = rng.choice(n_structures, n_pool, replace=False)
+    else:
+        others = np.delete(np.arange(n_structures), source)
+        candidates = np.concatenate(
+            [[source], rng.choice(others, n_pool - 1, replace=False)]
+        )
+    candidates = rng.permutation(candidates)
+
+    # (0, 1], so no score is exactly 0 and no log correct density is infinite.
+    u = 1.0 - rng.random(n_pool)
+    correct = u ** (1.0 / options.correct_shape)
+    # Each score is its distribution's inverse CDF at u, so every incorrect density draws
+    # the same u and a sweep over it changes the wrong scores and nothing else.
+    # Beta(shape, 1) inverts to u ** (1 / shape).
+    if options.g0_draw_shape is None:
+        wrong = u ** (1.0 / options.incorrect_shape)
+    else:
+        wrong = betaincinv(options.g0_draw_shape, G0_SHAPE_B, u)
+    is_true = candidates == source
+    x = np.where(is_true, correct, wrong)
+    true_score = float(x[is_true][0]) if source >= 0 else None
+
+    if options.top_k is not None and n_pool > options.top_k:
+        listed = np.sort(np.argsort(-x, kind="stable")[: options.top_k])
+        candidates, x = candidates[listed], x[listed]
+    return candidates, x, true_score, n_pool
 
 
 def _draw_feature(
     rng: np.random.Generator,
     options: MassSpecOptions,
+    densities: HistogramDensities | None,
     species: int,
     extract: str,
     feature: str,
     source: int,
     n_structures: int,
 ) -> Feature:
-    """One feature of structure `source`, or an unknown one when `source` is -1.
-
-    Structures are numbered molecule leaves first, then the outside pool. A feature draws
-    its decoys uniformly from all of them.
-    """
-    n_candidates = int(rng.integers(1, options.max_candidates + 1))
-    if source < 0:
-        candidates = rng.choice(n_structures, n_candidates, replace=False)
+    """One feature of structure `source`, or an unknown one when `source` is -1, with the
+    log densities written at its scores: `densities` under Top-k, else the options' own."""
+    candidates, x, true_score, pool_size = _draw_list(rng, options, source, n_structures)
+    if densities is not None:
+        log_correct, log_incorrect = densities.at(x)
     else:
-        others = np.delete(np.arange(n_structures), source)
-        candidates = np.concatenate(
-            [[source], rng.choice(others, n_candidates - 1, replace=False)]
-        )
-    candidates = rng.permutation(candidates)
-
-    # (0, 1], so no score is exactly 0 and no log correct density is infinite.
-    u = 1.0 - rng.random(n_candidates)
-    true_score = u ** (1.0 / options.correct_shape)
-    # Each score is its distribution's inverse CDF at u, so every incorrect density draws
-    # the same u and a sweep over it changes the wrong scores and nothing else.
-    # Beta(shape, 1) inverts to u ** (1 / shape).
-    if options.g0_draw_shape is None:
-        x = np.where(candidates == source, true_score, u ** (1.0 / options.incorrect_shape))
-        log_incorrect = np.full(n_candidates, options.log_incorrect_density)
-    else:
-        wrong = betaincinv(options.g0_draw_shape, G0_SHAPE_B, u)
-        x = np.where(candidates == source, true_score, wrong)
-        log_incorrect = written_log_g0(x)
+        log_correct = np.log(options.correct_shape) + (options.correct_shape - 1.0) * np.log(x)
+        if options.g0_draw_shape is None:
+            log_incorrect = np.full(len(x), options.log_incorrect_density)
+        else:
+            log_incorrect = written_log_g0(x)
     return Feature(
         species=species,
         extract=extract,
         feature=feature,
         candidates=candidates,
-        log_correct=np.log(options.correct_shape)
-        + (options.correct_shape - 1.0) * np.log(x),
+        scores=x,
+        log_correct=log_correct,
         log_incorrect=log_incorrect,
         true_molecule=None if source < 0 else source,
+        true_score=true_score,
+        pool_size=pool_size,
     )
 
 
@@ -356,9 +568,10 @@ def write_assignment(
 ) -> None:
     """The true assignment, in the layout of the C++ assignment posterior.
 
-    One row per species, extract, feature and explanation -- every candidate and
-    `<unlisted>`, which carries the features with no molecule -- with the fraction 1
-    on the true explanation and 0 elsewhere, so the files join row by row.
+    One row per species, extract, feature and explanation: every candidate and `<unlisted>`.
+    The true explanation has the fraction 1 and every other row 0, so the files join row by
+    row. `<unlisted>` is the answer of a feature with no molecule. Under Top-k it is also the
+    answer of a feature whose true structure ranks below k.
     """
     species_names = species.leaf_names()
     molecule_names = structure_names(molecules, truth.options.outside_pool)
@@ -380,7 +593,7 @@ def write_assignment(
                 f.extract,
                 f.feature,
                 UNLISTED,
-                int(f.true_molecule is None),
+                int(f.listed_truth is None),
             )
         )
     pd.DataFrame(

@@ -1375,3 +1375,154 @@ def test_a_scenario_with_a_pool_has_its_own_name_that_the_well_specified_glob_mi
     assert "tau" in pooled.output
     # A pool is a mass-spec option.
     assert no_ms.exit_code != 0
+
+
+# --------------------------------------------------------------------------
+# Top-k lists, with densities fit on the listed rows
+# --------------------------------------------------------------------------
+
+TOP_K = 200
+TOPK_OUTSIDE_POOL = 512
+"""With the 32 leaves, 544 structures: more than k, so a pool can be cut."""
+DENSITY_COLUMNS = ["log_correct_density", "log_incorrect_density"]
+
+
+def _topk_options(**overrides) -> mass_spec.MassSpecOptions:
+    return mass_spec.MassSpecOptions(outside_pool=TOPK_OUTSIDE_POOL, top_k=TOP_K, **overrides)
+
+
+def _topk_scenario(tmp: str, layout: str = "dense", **overrides):
+    return _ms_scenario(tmp, layout, ms_options=_topk_options(**overrides))
+
+
+def _topk_truth(seed: int = 7, **overrides) -> mass_spec.MassSpecTruth:
+    """The mass-spec half alone, on a random field of 32 species by 32 molecule leaves."""
+    rng = np.random.default_rng(seed)
+    field = rng.random((N_LEAVES_63, N_LEAVES_63)) < 0.5
+    return mass_spec.simulate(
+        rng,
+        field,
+        mass_spec.LAYOUTS["dense"],
+        _topk_options(**overrides),
+        calibration_rng=np.random.default_rng(seed + 1),
+    )
+
+
+def test_no_topk_list_is_longer_than_k_and_about_15_percent_of_features_are_cut():
+    with tempfile.TemporaryDirectory() as tmp:
+        out, _, _ = _topk_scenario(tmp)
+        data, _ = _ms_files(out)
+
+    lengths = data.groupby(FEATURE).size()
+    assert len(lengths) > 500
+    assert lengths.max() == TOP_K
+    # A cut feature lists exactly k. A pool of exactly k is rare enough to share the band.
+    assert (lengths == TOP_K).mean() == pytest.approx(0.15, abs=0.035)
+    # Below k a list is its whole pool, and the pools have a median of about 40.
+    assert lengths.median() == pytest.approx(40, rel=0.2)
+
+
+def test_a_truth_that_ranks_below_k_is_absent_from_its_list_and_its_answer_is_unlisted():
+    # A flat correct density lets a truth rank anywhere in its pool, so many are cut.
+    truth = _topk_truth(correct_shape=1.0)
+    sourced = [f for f in truth.features if f.true_molecule is not None]
+    n_cut_truths = 0
+    for f in sourced:
+        listed = f.true_molecule in f.candidates
+        if f.pool_size <= TOP_K:
+            assert listed
+            continue
+        assert len(f.candidates) == TOP_K
+        if not listed:
+            # The list is the k best of the pool, so a truth left out scores below all of it.
+            assert f.true_score < f.scores.min()
+            n_cut_truths += 1
+    assert n_cut_truths > 20
+
+    species = build_tree_index(edges_of(Tree(63, TreeType.balanced, "species")))
+    molecules = build_tree_index(edges_of(Tree(63, TreeType.balanced, "molecules")))
+    with tempfile.TemporaryDirectory() as tmp:
+        path = pathlib.Path(tmp) / mass_spec.ASSIGNMENT_FILE
+        mass_spec.write_assignment(path, truth, species, molecules)
+        assignment = pd.read_csv(path, sep="\t")
+
+    # The feature of a cut truth stays: its molecule was detected. Its answer is <unlisted>.
+    names = mass_spec.structure_names(molecules, TOPK_OUTSIDE_POOL)
+    answers = assignment[assignment["fraction"] == 1].set_index(FEATURE)["molecule"]
+    assert len(answers) == len(truth.features)
+    for f in sourced:
+        key = (species.leaf_names()[f.species], f.extract, f.feature)
+        listed = f.true_molecule in f.candidates
+        assert answers[key] == (names[f.true_molecule] if listed else mass_spec.UNLISTED)
+
+
+def _histogram_log_density(x: np.ndarray) -> np.ndarray:
+    density, _ = np.histogram(x, bins=mass_spec.DENSITY_BINS, range=(0.0, 1.0), density=True)
+    return np.log(np.where(density > 0, density, mass_spec.DENSITY_FLOOR))
+
+
+def test_the_written_densities_are_histograms_fit_on_the_listed_rows_of_the_calibration_set():
+    truth = _topk_truth()
+    calibration = truth.calibration
+
+    # The calibration set is cut as the scenario is, and it holds only the listed rows.
+    assert calibration.list_lengths.max() == TOP_K
+    assert (calibration.pool_sizes > TOP_K).mean() == pytest.approx(0.15, abs=0.02)
+    assert len(calibration.scores) == calibration.list_lengths.sum()
+    assert calibration.is_true.sum() > 5_000
+
+    log_g1 = _histogram_log_density(calibration.scores[calibration.is_true])
+    log_g0 = _histogram_log_density(calibration.scores[~calibration.is_true])
+    edges = np.linspace(0.0, 1.0, mass_spec.DENSITY_BINS + 1)
+    x = np.concatenate([f.scores for f in truth.features])
+    bins = np.clip(np.searchsorted(edges, x, side="right") - 1, 0, mass_spec.DENSITY_BINS - 1)
+    written_g1 = np.concatenate([f.log_correct for f in truth.features])
+    written_g0 = np.concatenate([f.log_incorrect for f in truth.features])
+    np.testing.assert_allclose(written_g1, log_g1[bins], rtol=1e-12)
+    np.testing.assert_allclose(written_g0, log_g0[bins], rtol=1e-12)
+
+    # Decoys are drawn flat, but the cut keeps the high ones, so the g0 of the listed
+    # rows is not flat.
+    g0 = np.exp(log_g0)
+    assert g0[-5:].mean() > 1.2 * g0[:5].mean()
+
+
+def test_the_calibration_set_has_its_own_seed_stream_and_every_written_log_density_is_finite():
+    with tempfile.TemporaryDirectory() as tmp:
+        out, _, _ = _topk_scenario(tmp, calibration_features=2_000)
+        small = _ms_files(out)[0]
+        out, _, _ = _topk_scenario(tmp)
+        full = _ms_files(out)[0]
+
+    # Another calibration set changes the written densities and none of the scenario's draws.
+    assert small[FEATURE + ["molecule"]].equals(full[FEATURE + ["molecule"]])
+    assert not small["log_incorrect_density"].equals(full["log_incorrect_density"])
+    for column in DENSITY_COLUMNS:
+        assert np.isfinite(full[column]).all(), column
+        # One value per histogram bin at most.
+        assert full[column].nunique() <= mass_spec.DENSITY_BINS, column
+
+
+def test_the_topk_scenario_has_its_own_name_that_the_outside_glob_misses():
+    import fnmatch
+
+    from click.testing import CliRunner
+
+    from simulate_independent import main
+
+    args = ["--number_of_species", "63", "--number_of_molecules", "63", "--mass_spec", "sparse"]
+    pooled = [*args, "--outside_pool", str(TOPK_OUTSIDE_POOL)]
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        results = [runner.invoke(main, pooled), runner.invoke(main, [*pooled, "--top_k", "200"])]
+        names = sorted(p.name for p in pathlib.Path(".").iterdir())
+        no_pool = runner.invoke(main, [*args, "--top_k", "200"])
+
+    assert all(r.exit_code == 0 for r in results), [r.output for r in results]
+    outside = "independent_y_s63_m63_seed42_ms_sparse_outside"
+    assert names == [outside, f"{outside}_topk200"]
+    assert [n for n in names if fnmatch.fnmatch(n, outside.replace("seed42", "seed*"))] == [
+        outside
+    ]
+    # Top-k needs the outside pool.
+    assert no_pool.exit_code != 0

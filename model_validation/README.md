@@ -157,7 +157,7 @@ Truth files, all under the `simulated_` prefix that picks the stattools reader:
 | File | Holds |
 | --- | --- |
 | `simulated_ms_data.tsv` | The data, in the loader's six columns. The only mass-spec file an inference run reads. |
-| `simulated_ms_assignment.tsv` | The true assignment, in the layout of the C++ assignment posterior: `species extract feature molecule fraction`, one row per candidate and one for `<unlisted>`, fraction 1 on the true explanation and 0 elsewhere. A feature with no molecule has its 1 on `<unlisted>`. |
+| `simulated_ms_assignment.tsv` | The true assignment, in the layout of the C++ assignment posterior: `species extract feature molecule fraction`, one row per candidate and one for `<unlisted>`, fraction 1 on the true explanation and 0 elsewhere. A feature with no molecule has its 1 on `<unlisted>`, and so does a feature whose true structure [Top-k](#top-k-scenario) left unlisted. |
 | `simulated_parameters.txt` | Also `filter_proba_<molecule leaf>` (the byte index the C++ stores; the probability is the index over 255), `contamination_proba` (κ), `ms_lambda` (λ) and `ms_unknown_rate` (ρ). With an outside pool, also `ms_outside_pool`, `ms_outside_detection` and `ms_outside_rate`, [below](#outside-structures). |
 
 The mass-spec truth is not added to `truth_<tree>.txt`, which `validate_independent.py`
@@ -261,6 +261,49 @@ seed differ in the wrong scores alone. Without the option the density is flat, a
   the `_g0beta13` family of the same seeds and layout.
 
 `meta.json` records a under `mass_spec.g0_draw_shape`.
+
+#### Top-k scenario
+
+```bash
+uv run python simulate_independent.py --mass_spec dense --outside_pool 512 --top_k 200   # ..._ms_dense_outside_topk200
+```
+
+SIRIUS keeps only the Top-k proposed structures of a feature (k = 200), which cuts 14.1% of
+the real features, and feature-probabilities fits its densities on the rows it is given. With
+`--top_k k` the simulator does both. The option needs `--outside_pool`, so that a pool can be
+larger than the molecule leaves, and it does not combine with `--g0_draw_shape`. The scenario
+name gains `_topk<k>` after `_outside`, so the glob of the outside family, `..._outside`, does
+not match it.
+
+- **Pools.** Each feature draws a pool of N_f structures in place of its n_f ~ Uniform{1..20}
+  list: a source and N_f − 1 decoys, or N_f decoys for an unknown feature, uniformly from the
+  leaves and the outside pool as before. N_f is log-normal with median 40, rounded and clipped
+  to [1, M + P]. The sd of ln N_f is ln(k / 40) / Φ⁻¹(0.85), 1.55 at k = 200, so that
+  P(N_f > k) is 15%. At M + P = 640 the clip touches 3.7% of the pools, all of them above k,
+  so it does not move the cut share.
+- **Lists.** A feature lists the top min(N_f, k) of its pool by score. The data file holds
+  the listed rows only, so the n_f of ρ·n_f is the listed count.
+- **Truth below k.** A true structure that ranks below k is not listed. Its molecule still
+  counts as detected: the feature stays in the data with its k listed decoys, and the true
+  assignment puts its 1 on `<unlisted>`. With Beta(5, 1) true scores this is rare.
+  `meta.json` counts these features under `mass_spec.n_truths_below_k`, and the cut ones
+  under `mass_spec.n_cut_features`.
+- **Densities.** The written log g1 and log g0 are histograms with 20 equal bins on [0, 1]:
+  g1 of the listed true rows of a calibration set, and g0 of its listed wrong rows. An empty
+  bin gets the density 10⁻³, so every written log density is finite. The calibration set is
+  10,000 features, each of a true structure drawn uniformly from the M + P structures, with
+  the same pools, k and score draws as the scenario: ground-truth features, as
+  feature-probabilities' are. It draws from its own stream, `SeedSequence(seed).spawn(1)[0]`,
+  so the scenario's draws do not depend on it. The cut keeps the high decoys, so the fitted
+  g0 rises with the score although every decoy is drawn flat.
+- **ρ and τ.** The rung scripts pass the values of the outside family, λ / (M + P) and
+  p_o / (1 − p_o). The [derivation](#outside-structures) does not hold here: a cut list
+  depends on the scores, and the densities are fit on cut lists. The scenario is
+  misspecified on purpose, so it has no gate. The [difference report](#difference-report)
+  sets it against the `_outside` family of the same seeds and layout. It gets the τ = 0
+  contrast rung, as every scenario with a pool does, but the report does not use it.
+
+`meta.json` records k, the pool median and the sd of ln N_f under `mass_spec`.
 
 #### Mass-spec scores
 

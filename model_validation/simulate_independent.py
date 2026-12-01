@@ -22,6 +22,7 @@ from src.independent.scenario import (
     build_scenario,
     g0_suffix,
     rungs_of,
+    topk_suffix,
 )
 
 
@@ -115,6 +116,16 @@ from src.independent.scenario import (
     "1.5 and 2 (suffix _g0sweep_a<A>). Unset keeps the flat density.",
 )
 @click.option(
+    "--top_k",
+    type=click.IntRange(min=1),
+    default=None,
+    help="With --mass_spec and --outside_pool: SIRIUS-style Top-k. Each feature draws a pool "
+    "of N_f structures, N_f log-normal with median 40 and the spread that cuts 15% of the "
+    "features, and lists the top min(N_f, K) by score. The written log densities are "
+    "histograms fit on the listed rows of a calibration set. The report uses 200 (suffix "
+    "_topk<K>). Unset lists every proposed structure.",
+)
+@click.option(
     "--out",
     type=click.Path(),
     default=None,
@@ -122,8 +133,20 @@ from src.independent.scenario import (
 )
 def main(out: str | None, layout: str | None, **kwargs) -> None:
     """Write a complete scenario: truth, observations, and per-rung run scripts."""
-    if (kwargs["outside_pool"] or kwargs["g0_draw_shape"] is not None) and not layout:
-        raise click.UsageError("--outside_pool and --g0_draw_shape need --mass_spec.")
+    if (
+        kwargs["outside_pool"]
+        or kwargs["g0_draw_shape"] is not None
+        or kwargs["top_k"] is not None
+    ) and not layout:
+        raise click.UsageError("--outside_pool, --g0_draw_shape and --top_k need --mass_spec.")
+    try:
+        ms_options = MassSpecOptions(
+            outside_pool=kwargs["outside_pool"],
+            g0_draw_shape=kwargs["g0_draw_shape"],
+            top_k=kwargs["top_k"],
+        )
+    except ValueError as error:
+        raise click.UsageError(str(error)) from error
     config = ScenarioConfig(
         seed=kwargs["seed"],
         n_species_nodes=kwargs["number_of_species"],
@@ -139,9 +162,7 @@ def main(out: str | None, layout: str | None, **kwargs) -> None:
         n_burnin_rounds=kwargs["n_burnin_rounds"],
         true_branch_lengths=kwargs["true_branch_lengths"],
         mass_spec=LAYOUTS[layout] if layout else None,
-        ms_options=MassSpecOptions(
-            outside_pool=kwargs["outside_pool"], g0_draw_shape=kwargs["g0_draw_shape"]
-        ),
+        ms_options=ms_options,
     )
 
     if out is None:
@@ -155,6 +176,8 @@ def main(out: str | None, layout: str | None, **kwargs) -> None:
             out += OUTSIDE_SUFFIX
         if config.ms_options.g0_draw_shape is not None:
             out += g0_suffix(config.ms_options.g0_draw_shape)
+        if config.ms_options.top_k is not None:
+            out += topk_suffix(config.ms_options.top_k)
     path = pathlib.Path(out)
     meta = build_scenario(path, config)
 
@@ -194,6 +217,11 @@ def main(out: str | None, layout: str | None, **kwargs) -> None:
         if "g0_draw_shape" in ms:
             click.echo(
                 f"  wrong scores Beta({ms['g0_draw_shape']:g}, 3), log g0 written as Beta(1, 3)"
+            )
+        if "top_k" in ms:
+            click.echo(
+                f"  top {ms['top_k']} of pools with median {ms['pool_median']:g}: "
+                f"{ms['n_cut_features']} features cut, {ms['n_truths_below_k']} truths below k"
             )
     if not meta["true_branch_lengths"]:
         click.echo("  branch lengths start flat: the chain has to find them")
