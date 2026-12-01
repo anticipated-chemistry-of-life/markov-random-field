@@ -70,10 +70,11 @@ def g0_suffix(draw_shape: float) -> str:
     return G0_CORRECT_SUFFIX if draw_shape == 1.0 else f"_g0sweep_a{draw_shape:g}"
 
 
-def topk_suffix(top_k: int) -> str:
+def topk_suffix(top_k: int, cut: bool = True, fit_densities: bool = True) -> str:
     """The scenario name's suffix for Top-k lists, after `_outside`, which Top-k needs.
-    `..._outside_topk200` is not matched by the glob of the outside family, `..._outside`."""
-    return f"_topk{top_k}"
+    `..._outside_topk200` is not matched by the glob of the outside family, `..._outside`.
+    The ablations add `_nocut` and `_truedens`, so the glob of `_topk200` misses them too."""
+    return f"_topk{top_k}" + ("" if cut else "_nocut") + ("" if fit_densities else "_truedens")
 
 
 @dataclass
@@ -337,6 +338,8 @@ def build_scenario(out: pathlib.Path, config: ScenarioConfig) -> dict:
                 {
                     "top_k": config.ms_options.top_k,
                     "pool_median": config.ms_options.pool_median,
+                    "topk_cut": config.ms_options.topk_cut,
+                    "fit_densities": config.ms_options.fit_densities,
                     "pool_spread": config.ms_options.pool_spread,
                     "n_cut_features": ms_truth.n_cut_features,
                     "n_truths_below_k": ms_truth.n_truths_below_k,

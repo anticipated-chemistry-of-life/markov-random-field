@@ -126,6 +126,17 @@ from src.independent.scenario import (
     "_topk<K>). Unset lists every proposed structure.",
 )
 @click.option(
+    "--topk_no_cut",
+    is_flag=True,
+    help="Ablation of --top_k: list the whole pool (suffix _nocut).",
+)
+@click.option(
+    "--topk_true_densities",
+    is_flag=True,
+    help="Ablation of --top_k: write the densities the scores are drawn from, not the "
+    "fitted histograms (suffix _truedens).",
+)
+@click.option(
     "--out",
     type=click.Path(),
     default=None,
@@ -144,6 +155,8 @@ def main(out: str | None, layout: str | None, **kwargs) -> None:
             outside_pool=kwargs["outside_pool"],
             g0_draw_shape=kwargs["g0_draw_shape"],
             top_k=kwargs["top_k"],
+            topk_cut=not kwargs["topk_no_cut"],
+            fit_densities=not kwargs["topk_true_densities"],
         )
     except ValueError as error:
         raise click.UsageError(str(error)) from error
@@ -177,7 +190,11 @@ def main(out: str | None, layout: str | None, **kwargs) -> None:
         if config.ms_options.g0_draw_shape is not None:
             out += g0_suffix(config.ms_options.g0_draw_shape)
         if config.ms_options.top_k is not None:
-            out += topk_suffix(config.ms_options.top_k)
+            out += topk_suffix(
+                config.ms_options.top_k,
+                config.ms_options.topk_cut,
+                config.ms_options.fit_densities,
+            )
     path = pathlib.Path(out)
     meta = build_scenario(path, config)
 

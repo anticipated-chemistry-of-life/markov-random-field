@@ -1408,6 +1408,28 @@ def _topk_truth(seed: int = 7, **overrides) -> mass_spec.MassSpecTruth:
     )
 
 
+def test_the_topk_ablations_keep_every_draw_and_change_only_the_cut_or_the_densities():
+    fitted = _topk_truth()
+    true_densities = _topk_truth(fit_densities=False)
+    uncut = _topk_truth(topk_cut=False, fit_densities=False)
+
+    assert true_densities.calibration is None
+    assert len(fitted.features) == len(true_densities.features) == len(uncut.features)
+    n_cut = 0
+    for f, t, u in zip(fitted.features, true_densities.features, uncut.features):
+        np.testing.assert_array_equal(f.candidates, t.candidates)
+        np.testing.assert_array_equal(f.scores, t.scores)
+        np.testing.assert_array_equal(t.log_correct, np.log(5.0) + 4.0 * np.log(t.scores))
+        np.testing.assert_array_equal(t.log_incorrect, 0.0)
+        assert len(u.candidates) == u.pool_size == f.pool_size
+        # The uncut list holds the cut one, in the same order.
+        kept = np.isin(u.candidates, f.candidates)
+        np.testing.assert_array_equal(u.candidates[kept], f.candidates)
+        n_cut += f.pool_size > TOP_K
+    assert n_cut > 0
+    assert uncut.n_cut_features == uncut.n_truths_below_k == 0
+
+
 def test_no_topk_list_is_longer_than_k_and_about_15_percent_of_features_are_cut():
     with tempfile.TemporaryDirectory() as tmp:
         out, _, _ = _topk_scenario(tmp)

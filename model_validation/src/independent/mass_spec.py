@@ -100,6 +100,12 @@ class MassSpecOptions:
     """The share of features whose pool is longer than k, near the real export's 14.1%."""
     calibration_features: int = 10_000
     """The features of the calibration set the densities are fit on, under `top_k`."""
+    topk_cut: bool = True
+    """Ablation, under `top_k`: `False` lists the whole pool, so only the pool sizes change.
+    The draws stay those of the cut scenario."""
+    fit_densities: bool = True
+    """Ablation, under `top_k`: `False` writes the densities the scores are drawn from, as
+    without Top-k, and fits no calibration set. The draws stay those of the fitted scenario."""
 
     def __post_init__(self) -> None:
         if self.g0_draw_shape is not None:
@@ -114,6 +120,8 @@ class MassSpecOptions:
                     "log_incorrect_density must keep their defaults."
                 )
         if self.top_k is None:
+            if not (self.topk_cut and self.fit_densities):
+                raise ValueError("topk_cut and fit_densities are ablations of top_k.")
             return
         if self.outside_pool <= 0:
             raise ValueError(
@@ -343,7 +351,7 @@ def simulate(
             f"Top-k cuts the pools longer than k = {options.top_k}, so the molecule leaves and "
             f"the outside pool need more than k together; they have {n_structures}."
         )
-    elif calibration_rng is None:
+    elif options.fit_densities and calibration_rng is None:
         raise ValueError("Top-k fits its densities on a calibration set, which needs its own rng.")
     if layout.n_species_with_runs is None:
         species_with_runs = np.arange(n_species)
@@ -381,7 +389,7 @@ def simulate(
             )
 
     calibration = densities = None
-    if options.top_k is not None:
+    if options.top_k is not None and options.fit_densities:
         calibration = _calibrate(calibration_rng, options, n_structures)
         densities = HistogramDensities.fit(calibration)
 
@@ -484,7 +492,7 @@ def _draw_list(
     x = np.where(is_true, correct, wrong)
     true_score = float(x[is_true][0]) if source >= 0 else None
 
-    if options.top_k is not None and n_pool > options.top_k:
+    if options.top_k is not None and options.topk_cut and n_pool > options.top_k:
         listed = np.sort(np.argsort(-x, kind="stable")[: options.top_k])
         candidates, x = candidates[listed], x[listed]
     return candidates, x, true_score, n_pool

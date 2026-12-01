@@ -303,7 +303,16 @@ not match it.
   sets it against the `_outside` family of the same seeds and layout. It gets the τ = 0
   contrast rung, as every scenario with a pool does, but the report does not use it.
 
-`meta.json` records k, the pool median and the sd of ln N_f under `mass_spec`.
+`meta.json` records k, the pool median, the sd of ln N_f and the two ablation switches under
+`mass_spec`.
+
+Two ablations separate the three changes of the scenario. Each keeps every draw of
+`_topk<k>`, so a difference report against it isolates one change:
+
+- `--topk_true_densities` (suffix `_truedens`) writes the densities the scores are drawn
+  from, Beta(5, 1) and flat, in place of the fitted histograms. It fits no calibration set.
+- `--topk_no_cut` (suffix `_nocut`) lists the whole pool. With `--topk_true_densities`,
+  `..._topk200_nocut_truedens` changes only the list lengths against `_outside`.
 
 #### Mass-spec scores
 
