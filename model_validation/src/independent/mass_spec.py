@@ -19,7 +19,9 @@ shares no code with the C++:
   and each detection makes one feature that lists it;
 * by default a wrong row scores x ~ Uniform(0,1) and a true row x ~ Beta(5,1), so the log
   correct density is ln 5 + 4 ln x and the log incorrect density is 0. All of these draw
-  settings are the fields of `MassSpecOptions`.
+  settings are the fields of `MassSpecOptions`. With `g0_draw_shape` a, a wrong row scores
+  Beta(a, 3) and the log incorrect density is written as Beta(1, 3)'s: correct at a = 1,
+  too low on high scores at a > 1.
 
 rho = lambda / N, N being the number of molecule leaves plus the pool, and tau = p_o / (1 - p_o):
 a consequence of the story, not a choice (the README derives them). The inference run is
@@ -28,11 +30,13 @@ given rho and tau and nothing else of this module's truth.
 
 from __future__ import annotations
 
+import math
 import pathlib
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from scipy.special import betaincinv
 
 from .indexing import TreeIndex
 
@@ -71,6 +75,36 @@ class MassSpecOptions:
     outside_pool: int = 0
     """The number of outside molecules (ADR-0020): molecules with no leaf in the tree, that
     a feature can list. 0 is no outside structure at all, and leaves every draw as it was."""
+    g0_draw_shape: float | None = None
+    """`a`: a wrong row scores Beta(a, 3), and the `log_incorrect_density` column is the
+    Beta(1, 3) log density at each row's score, whatever `a` is. 1 is a correct non-flat
+    incorrect density. Above 1, decoys score higher than the written density says. `None`
+    leaves `incorrect_shape` and `log_incorrect_density` in charge."""
+
+    def __post_init__(self) -> None:
+        if self.g0_draw_shape is None:
+            return
+        if not (math.isfinite(self.g0_draw_shape) and self.g0_draw_shape >= 1.0):
+            raise ValueError(
+                f"g0_draw_shape must be finite and >= 1, not {self.g0_draw_shape}: below 1 "
+                "decoys would score lower than the written Beta(1, 3) says."
+            )
+        if self.incorrect_shape != 1.0 or self.log_incorrect_density != 0.0:
+            raise ValueError(
+                "g0_draw_shape sets the incorrect density, so incorrect_shape and "
+                "log_incorrect_density must keep their defaults."
+            )
+
+
+G0_SHAPE_B = 3.0
+"""The second shape parameter, b, of the Beta(a, 3) wrong-score draw and of the written
+Beta(1, 3)."""
+
+
+def written_log_g0(x: np.ndarray) -> np.ndarray:
+    """The Beta(1, 3) log density, ln 3 + 2 ln(1 - x): the written incorrect density of a
+    scenario with `g0_draw_shape`."""
+    return np.log(G0_SHAPE_B) + (G0_SHAPE_B - 1.0) * np.log1p(-x)
 
 
 FILTER_PARAMETER = "filter_proba"
@@ -107,6 +141,8 @@ class Feature:
     candidates: np.ndarray
     """Structure numbers of the proposed structures: molecule leaves, then outside molecules."""
     log_correct: np.ndarray
+    log_incorrect: np.ndarray
+    """The `log_incorrect_density` column as written, one value per row."""
     true_molecule: int | None
     """`None`: an unknown feature, which has no true row."""
 
@@ -252,14 +288,19 @@ def _draw_feature(
         )
     candidates = rng.permutation(candidates)
 
-    # (0, 1], so no score is exactly 0 and no log density is infinite.
+    # (0, 1], so no score is exactly 0 and no log correct density is infinite.
     u = 1.0 - rng.random(n_candidates)
-    # Each score is its distribution's inverse CDF at u, Beta(shape, 1): u ** (1 / shape).
-    x = np.where(
-        candidates == source,
-        u ** (1.0 / options.correct_shape),
-        u ** (1.0 / options.incorrect_shape),
-    )
+    true_score = u ** (1.0 / options.correct_shape)
+    # Each score is its distribution's inverse CDF at u, so every incorrect density draws
+    # the same u and a sweep over it changes the wrong scores and nothing else.
+    # Beta(shape, 1) inverts to u ** (1 / shape).
+    if options.g0_draw_shape is None:
+        x = np.where(candidates == source, true_score, u ** (1.0 / options.incorrect_shape))
+        log_incorrect = np.full(n_candidates, options.log_incorrect_density)
+    else:
+        wrong = betaincinv(options.g0_draw_shape, G0_SHAPE_B, u)
+        x = np.where(candidates == source, true_score, wrong)
+        log_incorrect = written_log_g0(x)
     return Feature(
         species=species,
         extract=extract,
@@ -267,6 +308,7 @@ def _draw_feature(
         candidates=candidates,
         log_correct=np.log(options.correct_shape)
         + (options.correct_shape - 1.0) * np.log(x),
+        log_incorrect=log_incorrect,
         true_molecule=None if source < 0 else source,
     )
 
@@ -287,7 +329,7 @@ def write_data(
     species: TreeIndex,
     molecules: TreeIndex,
 ) -> None:
-    """The loader's six columns, the incorrect density as the options set it."""
+    """The loader's six columns."""
     species_names = species.leaf_names()
     molecule_names = structure_names(molecules, truth.options.outside_pool)
     frames = [
@@ -298,7 +340,7 @@ def write_data(
                 "feature": f.feature,
                 "molecule": molecule_names[f.candidates],
                 "log_correct_density": f.log_correct,
-                "log_incorrect_density": truth.options.log_incorrect_density,
+                "log_incorrect_density": f.log_incorrect,
             }
         )
         for f in truth.features

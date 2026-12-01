@@ -1131,6 +1131,84 @@ def test_the_incorrect_score_distribution_is_an_option():
 
 
 # --------------------------------------------------------------------------
+# Incorrect density scenarios: Beta(1, 3) written, Beta(a, 3) drawn
+# --------------------------------------------------------------------------
+
+
+def _scores_and_written_g0(out: pathlib.Path):
+    """Every row's score, recovered from its written Beta(5, 1) log correct density
+    ln 5 + 4 ln x, with its written log incorrect density and whether it is a wrong row."""
+    data, truth = _ms_files(out)
+    x = np.exp((data["log_correct_density"].to_numpy() - np.log(5.0)) / 4.0)
+    return x, data["log_incorrect_density"].to_numpy(), ~_true_rows(data, truth)
+
+
+def test_the_correct_non_flat_g0_writes_the_beta_1_3_log_density_at_each_wrong_score():
+    with tempfile.TemporaryDirectory() as tmp:
+        out, _, _ = _ms_scenario(tmp, **_with_options(g0_draw_shape=1.0))
+        x, log_g0, wrong = _scores_and_written_g0(out)
+
+    assert wrong.sum() > 5_000
+    # Beta(1, 3) has density 3 (1 - x)^2.
+    assert np.allclose(log_g0, np.log(3.0) + 2.0 * np.log1p(-x), atol=1e-6)
+    # The wrong scores are drawn from it: Beta(1, 3) has mean 1/4.
+    assert x[wrong].mean() == pytest.approx(0.25, abs=0.01)
+
+
+@pytest.mark.parametrize("a", [1.25, 1.5, 2.0])
+def test_the_distortion_sweep_keeps_the_written_g0_at_beta_1_3_while_the_draws_change_with_a(a):
+    with tempfile.TemporaryDirectory() as tmp:
+        out, _, _ = _ms_scenario(tmp, **_with_options(g0_draw_shape=1.0))
+        correct = _ms_files(out)[0]
+        out, _, _ = _ms_scenario(tmp, **_with_options(g0_draw_shape=a))
+        swept = _ms_files(out)[0]
+        x, log_g0, wrong = _scores_and_written_g0(out)
+
+    assert np.allclose(log_g0, np.log(3.0) + 2.0 * np.log1p(-x), atol=1e-6)
+    # Beta(a, 3) has mean a / (a + 3), above Beta(1, 3)'s 1/4: decoys score higher
+    # than the written density says.
+    assert x[wrong].mean() == pytest.approx(a / (a + 3.0), abs=0.01)
+    # Only the wrong scores move: the features, their lists and the true rows' scores
+    # are those of the correct scenario of the same seed.
+    assert swept[FEATURE + ["molecule"]].equals(correct[FEATURE + ["molecule"]])
+    true = ~wrong
+    assert np.array_equal(
+        swept["log_correct_density"].to_numpy()[true],
+        correct["log_correct_density"].to_numpy()[true],
+    )
+
+
+def test_each_incorrect_density_type_has_its_own_name_that_the_other_families_globs_miss():
+    import fnmatch
+
+    from click.testing import CliRunner
+
+    from simulate_independent import main
+
+    args = ["--number_of_species", "63", "--number_of_molecules", "63", "--mass_spec", "sparse"]
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        results = [
+            runner.invoke(main, args),
+            runner.invoke(main, [*args, "--g0_draw_shape", "1"]),
+            runner.invoke(main, [*args, "--g0_draw_shape", "1.25"]),
+            runner.invoke(main, [*args, "--g0_draw_shape", "2"]),
+        ]
+        names = sorted(p.name for p in pathlib.Path(".").iterdir())
+        no_ms = runner.invoke(main, ["--g0_draw_shape", "1"])
+
+    assert all(r.exit_code == 0 for r in results), [r.output for r in results]
+    base = "independent_y_s63_m63_seed42_ms_sparse"
+    assert names == [base, f"{base}_g0beta13", f"{base}_g0sweep_a1.25", f"{base}_g0sweep_a2"]
+    # Each family's glob, with the seed as the wildcard, matches its own scenario alone.
+    for name in names:
+        family = name.replace("seed42", "seed*")
+        assert [n for n in names if fnmatch.fnmatch(n, family)] == [name]
+    # An incorrect density is a mass-spec option.
+    assert no_ms.exit_code != 0
+
+
+# --------------------------------------------------------------------------
 # Outside structures (ADR-0020)
 # --------------------------------------------------------------------------
 

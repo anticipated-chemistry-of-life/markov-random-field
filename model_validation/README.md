@@ -150,6 +150,7 @@ so a recovery failure points at the code and not at misspecification.
   log correct density is ln 5 + 4 ln x and the log incorrect density is 0.
   These are the defaults of `MassSpecOptions` (`ScenarioConfig.ms_options`):
   `max_candidates`, `correct_shape`, `incorrect_shape`, `log_incorrect_density`.
+  A non-flat incorrect density is [below](#incorrect-density-scenarios).
 
 Truth files, all under the `simulated_` prefix that picks the stattools reader:
 
@@ -236,6 +237,30 @@ leaves and exempts the unknown molecule from it, so two features of a run can bo
 same outside structure. A second feature lists a given outside molecule as a decoy with
 probability n / (M + P), but it scores high on it only when the molecule is that feature's
 own, so the weight the model gives to the double use should be small. The gates measure it.
+
+#### Incorrect density scenarios
+
+```bash
+uv run python simulate_independent.py --mass_spec dense --g0_draw_shape 1     # ..._ms_dense_g0beta13
+uv run python simulate_independent.py --mass_spec dense --g0_draw_shape 1.5   # ..._ms_dense_g0sweep_a1.5
+```
+
+With `--g0_draw_shape a`, every wrong row scores x ~ Beta(a, 3), and `log_incorrect_density`
+is written as the Beta(1, 3) log density, ln 3 + 2 ln(1 − x), at each row's score, whatever
+a is. True rows, lists and every other draw are those of the flat scenario of the same seed:
+a wrong score is the Beta(a, 3) inverse CDF at the same uniform draw, so the families of one
+seed differ in the wrong scores alone. Without the option the density is flat, as before.
+
+- **Correct non-flat g0, a = 1, suffix `_g0beta13`.** The written g0 is the density the wrong
+  scores are drawn from. ρ and τ are derived above for any g₀ that is the true density of
+  wrong scores, so the model is exact here and the scenario is gated like the flat one.
+- **Distortion sweep, a ∈ {1.25, 1.5, 2}, suffix `_g0sweep_a<a>`.** Beta(a, 3) puts more mass
+  on high scores than the written Beta(1, 3) does, so a decoy's likelihood ratio is too large
+  where it scores high. This is the direction that puts false presence into the field. The
+  sweep has no gate: the [difference report](#difference-report) prints its scores against
+  the `_g0beta13` family of the same seeds and layout.
+
+`meta.json` records a under `mass_spec.g0_draw_shape`.
 
 #### Mass-spec scores
 

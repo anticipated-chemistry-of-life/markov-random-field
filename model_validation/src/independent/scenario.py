@@ -57,6 +57,18 @@ OUTSIDE_SUFFIX = "_outside"
 `independent_y_s255_m255_seed1_ms_dense_outside` is not matched by the glob of the
 well-specified family, `..._ms_dense`, so the replicate tools find each family by its own."""
 
+G0_CORRECT_SUFFIX = "_g0beta13"
+"""The suffix of the correct non-flat incorrect density, `g0_draw_shape` 1: wrong scores drawn
+from Beta(1, 3), and log g0 written as that density. Well specified, so it is gated."""
+
+
+def g0_suffix(draw_shape: float) -> str:
+    """The scenario name's suffix for an incorrect density drawn from Beta(`draw_shape`, 3)
+    and written as Beta(1, 3), after any `_outside`. The distortion sweep, `draw_shape` > 1,
+    gets `_g0sweep_a<a>`, so each a is its own family and the glob of the correct one,
+    `..._g0beta13`, matches none of them."""
+    return G0_CORRECT_SUFFIX if draw_shape == 1.0 else f"_g0sweep_a{draw_shape:g}"
+
 
 @dataclass
 class ScenarioConfig:
@@ -302,6 +314,8 @@ def build_scenario(out: pathlib.Path, config: ScenarioConfig) -> dict:
                     "n_outside_features": ms_truth.n_outside_features,
                 }
             )
+        if config.ms_options.g0_draw_shape is not None:
+            meta["mass_spec"]["g0_draw_shape"] = config.ms_options.g0_draw_shape
     (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
 
     _write_scripts(out, config, ms_truth)

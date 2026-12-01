@@ -20,6 +20,7 @@ from src.independent.scenario import (
     OUTSIDE_SUFFIX,
     ScenarioConfig,
     build_scenario,
+    g0_suffix,
     rungs_of,
 )
 
@@ -105,6 +106,15 @@ from src.independent.scenario import (
     "leaves the scenario as it was.",
 )
 @click.option(
+    "--g0_draw_shape",
+    type=click.FloatRange(min=1.0),
+    default=None,
+    help="With --mass_spec: draw wrong scores from Beta(A, 3) and write log g0 as the "
+    "Beta(1, 3) density. 1 is the correct non-flat incorrect density (suffix _g0beta13). "
+    "Above 1, decoys score higher than the written g0 says: the distortion sweep uses 1.25, "
+    "1.5 and 2 (suffix _g0sweep_a<A>). Unset keeps the flat density.",
+)
+@click.option(
     "--out",
     type=click.Path(),
     default=None,
@@ -112,8 +122,8 @@ from src.independent.scenario import (
 )
 def main(out: str | None, layout: str | None, **kwargs) -> None:
     """Write a complete scenario: truth, observations, and per-rung run scripts."""
-    if kwargs["outside_pool"] and not layout:
-        raise click.UsageError("--outside_pool needs --mass_spec.")
+    if (kwargs["outside_pool"] or kwargs["g0_draw_shape"] is not None) and not layout:
+        raise click.UsageError("--outside_pool and --g0_draw_shape need --mass_spec.")
     config = ScenarioConfig(
         seed=kwargs["seed"],
         n_species_nodes=kwargs["number_of_species"],
@@ -129,7 +139,9 @@ def main(out: str | None, layout: str | None, **kwargs) -> None:
         n_burnin_rounds=kwargs["n_burnin_rounds"],
         true_branch_lengths=kwargs["true_branch_lengths"],
         mass_spec=LAYOUTS[layout] if layout else None,
-        ms_options=MassSpecOptions(outside_pool=kwargs["outside_pool"]),
+        ms_options=MassSpecOptions(
+            outside_pool=kwargs["outside_pool"], g0_draw_shape=kwargs["g0_draw_shape"]
+        ),
     )
 
     if out is None:
@@ -141,6 +153,8 @@ def main(out: str | None, layout: str | None, **kwargs) -> None:
             out += f"_ms_{layout}"
         if config.ms_options.outside_pool:
             out += OUTSIDE_SUFFIX
+        if config.ms_options.g0_draw_shape is not None:
+            out += g0_suffix(config.ms_options.g0_draw_shape)
     path = pathlib.Path(out)
     meta = build_scenario(path, config)
 
@@ -176,6 +190,10 @@ def main(out: str | None, layout: str | None, **kwargs) -> None:
             click.echo(
                 f"  outside pool {ms['outside_pool']}: {ms['n_outside_features']} outside "
                 f"features, p_o {ms['outside_detection']:.4g}, true tau {ms['outside_rate']:.4g}"
+            )
+        if "g0_draw_shape" in ms:
+            click.echo(
+                f"  wrong scores Beta({ms['g0_draw_shape']:g}, 3), log g0 written as Beta(1, 3)"
             )
     if not meta["true_branch_lengths"]:
         click.echo("  branch lengths start flat: the chain has to find them")
