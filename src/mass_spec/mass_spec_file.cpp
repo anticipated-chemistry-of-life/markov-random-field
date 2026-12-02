@@ -2,8 +2,8 @@
 #include "constants.h"
 #include "coretools/Files/TInputFile.h"
 #include "coretools/Main/TError.h"
+#include "fast_float/fast_float.h"
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -28,7 +28,7 @@ const std::vector<std::string> HEADER = {
                                        const std::string &filename, size_t line) {
 	double value         = 0.0;
 	const auto end       = text.data() + text.size();
-	const auto [ptr, ec] = std::from_chars(text.data(), end, value);
+	const auto [ptr, ec] = fast_float::from_chars(text.data(), end, value);
 	if (ec != std::errc{} || ptr != end || !std::isfinite(value)) {
 		throw coretools::TUserError("Line ", line, " of the mass-spec file '", filename,
 		                            "' has the ", column, " '", text,
