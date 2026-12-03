@@ -427,6 +427,42 @@ uv run python validate_replicates.py rung2_pin_field \
   _includes_ them. Neither sizes the node state any more: since ADR-0005 that
   dimension spans every node of its tree, leaves included.
 
+## Inputs for real data
+
+`inference_lotus/run.sh` runs `acol` on the real data. Two of its inputs are set from
+outside sources, and one is a plug-in value from a pilot run.
+
+### The prior on ε
+
+`run.sh` passes `--epsilon_prior_parameters 4,1.5e6`, a prior with mean 4 / (4 + 1.5·10⁶) ≈
+2.7·10⁻⁶. Its source is the LOTUS manual check (Rutz et al. 2022, eLife 11:e70780): 97 of
+100 checked records were true, so the false share has the posterior Beta(4, 98) under a
+uniform prior. Its mode, 3 / 100, times 313,075 records over about 3.51·10⁹ cells
+(24,787 species leaves × 141,619 molecule leaves) is 2.7·10⁻⁶. The prior keeps α = 4 and
+sets β so that its mean is this value. It is a lower bound on ε: the check asks whether the
+cited paper reports the pair, not whether the paper is right.
+
+A 128 × 128 scenario at this ε has on average 16,384 × 2.7·10⁻⁶ ≈ 0.04 false records, so
+almost every such scenario has none. A scenario at the real ε therefore tests only the
+prior: the data hold nothing for the posterior on ε to recover.
+
+### The outside rate τ
+
+No data set measures τ ([ADR-0020](../docs/adr/0020-outside-structures-enter-the-unknown-weight-by-likelihood-ratio.md)),
+and `run.sh` stops unless `ACOL_MS_OUTSIDE_RATE` is set. Set it by plug-in:
+
+1. Run a pilot at τ = 0.1 with `--write_assignment_posterior`.
+2. For each in-tree candidate row of each feature, a molecule leaf m listed for a feature of
+   a run of species s, take its detection odds from the pilot's posterior means: f_m / (1 − f_m)
+   if Y_sm = 1 and κ / (1 − κ) if Y_sm = 0, weighted by P(Y_sm = 1).
+3. Set τ to the mean of these odds over all in-tree candidate rows, and run at that τ.
+4. Check the result against runs at τ ∈ {0.01, 0.1, 1}. A field or assignment posterior that
+   moves much across these values is set by τ, not by the data.
+
+The ρ of `run.sh` (`ACOL_MS_UNKNOWN_RATE`) is an input as well. Its source is the refit of
+c = ρ·n_f in feature-probabilities (`evaluate-calibration`), which is pending. Every
+held-out feature there has a molecule, so the refit is a lower bound on ρ (ADR-0020).
+
 ## The mixing cost of dropping the block update
 
 ADR-0005 argued for the leaf layer's eight-state block update on the grounds
