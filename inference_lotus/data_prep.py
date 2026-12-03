@@ -185,7 +185,7 @@ def main(taxon_level: str, molecule_level: str, species_subtree: str | None) -> 
     molecule = MoleculeLevel[molecule_level.upper()]
 
     _ = BaseDownloader(auto_extract=False).download(
-        "https://zenodo.org/records/7534071/files/230106_frozen_metadata.csv.gz",
+        "https://zenodo.org/records/19360665/files/260413_frozen_metadata.csv.gz",
         "data/lotus.csv.gz",
     )
 
