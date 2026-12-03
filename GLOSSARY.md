@@ -171,12 +171,12 @@ One physical sample of one species, prepared by one extraction protocol.
 _Avoid_: sample, specimen
 
 **Run**:
-One LC-MS/MS acquisition of one extract, identified by its species and its extract. Its features are what the run observed.
+One SIRIUS annotation of one mzML file: one LC-MS/MS acquisition of one extract under one filter, identified by its species and its run id. Two acquisitions with the same species, extract and filter are still two runs, and their evidence stacks. Its features are what the run observed.
 _Avoid_: experiment, injection, MS run, acquisition
 
 **Filter**:
-The extraction protocol a run's extract went through, which decides which molecules a run can detect at all. Every run has exactly one. The probability that a present molecule passes it is a parameter per (filter, molecule leaf).
-_Avoid_: extraction (as a noun for the protocol), method, protocol
+The acquisition conditions of a run that decide which molecules it can detect at all: the combination of its ionization mode, the extraction protocol of its extract, and its instrument type. Runs that agree on every condition the data distinguishes share a filter. Every run has exactly one. The probability that a present molecule passes it is a parameter per (filter, molecule leaf).
+_Avoid_: extraction (as a noun for the protocol), method, protocol, polarity (for the filter as a whole)
 
 **Feature**:
 One signal a run detected, unique within that run and not across runs. It is explained by exactly one candidate or by the unknown molecule.
@@ -215,7 +215,7 @@ The latent choice, for every feature of a run, of the candidate or the unknown m
 _Avoid_: annotation, match, identification
 
 **Assignment posterior**:
-For every feature of every run, the fraction of the counted iterations the feature's assignment spent on each of its candidates and on the unknown molecule. The unknown molecule's fraction is divided: each outside structure gets its share of the unknown weight, and the remainder is written under the reserved name `<unlisted>`. One file, `<prefix>_assignment_posterior.txt`, with one row per species, extract, feature and explanation, zero fractions included, so a feature's rows sum to 1. No molecule leaf may carry the reserved name; the loader rejects a molecule tree that does. It counts on the iterations the posterior of the field counts and starts again at the end of the burn-in. `--write_assignment_posterior` decides whether a run holds one. `TAssignmentPosterior`, `src/mass_spec/`.
+For every feature of every run, the fraction of the counted iterations the feature's assignment spent on each of its candidates and on the unknown molecule. The unknown molecule's fraction is divided: each outside structure gets its share of the unknown weight, and the remainder is written under the reserved name `<unlisted>`. One file, `<prefix>_assignment_posterior.txt`, with one row per species, run, feature and explanation, zero fractions included, so a feature's rows sum to 1. No molecule leaf may carry the reserved name; the loader rejects a molecule tree that does. It counts on the iterations the posterior of the field counts and starts again at the end of the burn-in. `--write_assignment_posterior` decides whether a run holds one. `TAssignmentPosterior`, `src/mass_spec/`.
 _Avoid_: assignment probabilities, annotation scores
 
 **True assignment**:
