@@ -5,6 +5,7 @@ molecules.tsv
 molecules_paper_counts.tsv
 species_paper_counts.tsv
 test_out/
+profile_out/
 species.tsv
 lotus_retreival.ipynb
 ms_data.tsv
