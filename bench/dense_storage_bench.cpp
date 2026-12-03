@@ -96,7 +96,7 @@ struct TOptions {
 	size_t iterations                 = 3;
 	size_t warmup                     = 1;
 	size_t threads                    = 0;
-	size_t n_bins                     = 10;
+	size_t n_bins                     = 50;
 	std::vector<std::string> variants = {"own", "own_clique", "arma", "arma_clique"};
 };
 

@@ -14,7 +14,7 @@
 namespace {
 
 // Matches ProgramOptions::BRANCH_LENGTHS_BINS, so the numbers here are the ones production runs on.
-constexpr size_t N_BINS = 10;
+constexpr size_t N_BINS = 50;
 
 /// A picker that hands out a fixed script of indices and refuses to be asked for more.
 class TScriptedPicker {
@@ -126,12 +126,12 @@ TEST(BinGrid, repair_is_a_no_op_when_already_on_budget) {
 }
 
 TEST(BinGrid, repair_redraws_when_it_picks_a_bin_at_a_boundary) {
-	// Two branches, budget 10. Bin 0 is pinned at the top and cannot rise, so a draw that picks it
-	// has to be spent and retried rather than silently applied to its neighbour.
+	// Two branches, budget N_BINS. Bin 0 is pinned at the top and cannot rise, so a draw that picks
+	// it has to be spent and retried rather than silently applied to its neighbour.
 	const TBinGrid grid(N_BINS);
 	std::vector<size_t> bins = {N_BINS - 1, 0};
-	ASSERT_EQ(sum(bins), 9u);
-	ASSERT_EQ(grid.budget(bins.size()), 10u);
+	ASSERT_EQ(sum(bins), N_BINS - 1);
+	ASSERT_EQ(grid.budget(bins.size()), N_BINS);
 
 	TScriptedPicker picker({0, 0, 1});
 	grid.repair_to_budget(bins, std::ref(picker));
@@ -150,8 +150,12 @@ TEST(BinGrid, grid_centres_round_trip_through_the_read_path) {
 	// have mean grid length exactly 1, so the normalise-to-mean-1 step is a no-op -- and so is the
 	// repair, which TNeverPicker asserts rather than assumes.
 	const TBinGrid grid(N_BINS);
-	// Every bin appears at least once, and the twelve of them land on budget(12) = 60.
-	const std::vector<size_t> bins = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 6};
+	// Every bin appears at least once. The two extra branches, N_BINS - 1 and N_BINS / 2 + 1, top
+	// the sum of 0 … N_BINS - 1 up to budget(N_BINS + 2).
+	std::vector<size_t> bins(N_BINS);
+	std::iota(bins.begin(), bins.end(), size_t{0});
+	bins.push_back(N_BINS - 1);
+	bins.push_back(N_BINS / 2 + 1);
 	ASSERT_TRUE(grid.is_on_budget(bins));
 
 	std::vector<double> lengths;

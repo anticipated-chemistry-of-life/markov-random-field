@@ -483,7 +483,7 @@ Validation proceeds in rungs, each inferring more than the one before, so that a
 
 \section{Discretization of branch lengths}\label{sec:branch-lengths}
 
-Branch lengths take values on a grid of $K$ bins ($K=10$ by default). Let $\Delta = 2/(K+1)$. Bin $k \in \{0, \ldots, K-1\}$ stands for the branch length $\Delta(k + \tfrac12)$, the center of the interval $[k\Delta, (k+1)\Delta)$. The mean constraint becomes a constraint on the bins: the bins of a tree with $B$ branches sum to the budget $BK/2$, which makes the mean branch length exactly one. Input branch lengths are scaled to mean one, binned, and moved onto the budget by steps of $\pm 1$.
+Branch lengths take values on a grid of $K$ bins ($K=50$ by default). Let $\Delta = 2/(K+1)$. Bin $k \in \{0, \ldots, K-1\}$ stands for the branch length $\Delta(k + \tfrac12)$, the center of the interval $[k\Delta, (k+1)\Delta)$. The mean constraint becomes a constraint on the bins: the bins of a tree with $B$ branches sum to the budget $BK/2$, which makes the mean branch length exactly one. Input branch lengths are scaled to mean one, binned, and moved onto the budget by steps of $\pm 1$.
 
 The update draws random pairs of branches and moves the first one bin up and the second one bin down, or the reverse, which conserves the budget. At the edges of the grid the direction is forced. Each pair is accepted by MH on the sum of the log-likelihood ratios over all cliques of the tree.
 
@@ -525,7 +525,7 @@ A swap onto a feature for which $j$ is not a candidate is rejected rather than r
 		$\log \nu_c$            & $\Normal(\mu_d, \sigma^2_d)$                 &                    &                                            \\
 		$\mu_d$                 & flat                                         &                    &                                            \\
 		$\sigma^2_d$            & $\GammaDist(1,2)$                            &                    &                                            \\
-		$b(n)$                  & uniform on bins                              & from input tree    & \texttt{--n\_bins} ($K=10$)                \\
+		$b(n)$                  & uniform on bins                              & from input tree    & \texttt{--n\_bins} ($K=50$)                \\
 		$\omega$                & $\Exponential(200)$ on $(0,\tfrac12)$        & $0.005$            & \texttt{--error\_probability\_prior\_rate} \\
 		$\gamma_s, \gamma_m$    & $\GammaDist(1,1)$                            & $1.1$              & \texttt{--gamma\_prior\_parameters}        \\
 		$\epsilon$              & $\BetaDist(1,1)$                             & $0.001$            & \texttt{--epsilon\_prior\_parameters}      \\

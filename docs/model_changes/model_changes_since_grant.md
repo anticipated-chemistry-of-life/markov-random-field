@@ -15,7 +15,7 @@ Every claim about the current model points to an ADR or a source file. Where the
 | Joint density | $\prod_d \prod_{c\in\mathcal{C}_d}\phi(c)$, not normalised | A directed factorisation with normalising constant exactly 1 | ADR-0005 |
 | New parameter | none | $\omega$, the tree-field error probability, in $(0, 0.5)$ | ADR-0005 |
 | Tree process | Two-state CTMC, per-clique $\alpha_c$, $\nu_c$, matrix exponential | Same process, closed-form $e^{\Lambda t}$, hierarchical prior on $\log\nu_c$ | ADR-0003, `docs/model_notes/model.tex` |
-| Branch lengths | $\sum_n b(n)=1$; grid on $[0, 0.1]$, $K=100$ | Mean branch length $=1$; grid $\delta(k+\tfrac12)$, $\delta = 2/(K+1)$, default $K=10$ | `TBinGrid.h` |
+| Branch lengths | $\sum_n b(n)=1$; grid on $[0, 0.1]$, $K=100$ | Mean branch length $=1$; grid $\delta(k+\tfrac12)$, $\delta = 2/(K+1)$, default $K=50$ | `TBinGrid.h` |
 | Rate discretisation | Precompute a grid of rate values | Not done. The closed form, and transition counts, make it unnecessary | ADR-0003, ADR-0016 |
 | LOTUS | $R_{ms}=(1-e^{-\gamma_0P_m})(1-e^{-\gamma_1Q_s})$, raw paper counts | Same form on $\log(1+\text{count})$; proper Gamma prior on each $\gamma$, Beta prior on $\epsilon$ | `TLotusMath.h`, `Types.h` |
 | Collapse over extra dimensions | $x(m,s)=\min(1,\sum\cdots)$ | Removed: LOTUS is indexed on both trees | ADR-0005 |
@@ -61,7 +61,7 @@ where every row of $\Pi_c$ is $(1-\alpha_c,\ \alpha_c)$. A root is drawn from th
 What changed around the process:
 
 - **Closed-form exponential.** A two-state generator has eigenvalues $0$ and $-\nu_c$, so $e^{\Lambda_c t}$ needs one scalar exponential. The code evaluates it at $\delta/2$ and $\delta$ only, and reaches the other bins by $P^{(k)}=P^{(k-1)}P^{(\delta)}$. This is the supplementary's recursion, kept on purpose: the independent Python reference evaluates every bin directly, so the two implementations stay independent (ADR-0003).
-- **Branch-length constraint.** The supplementary fixes $\sum_n b(n)=1$ on a grid over $[0, 0.1]$ with $K=100$. The code fixes the **mean** grid branch length to 1 (commit `ff782c2`). Bin $k$ stands for length $\delta(k+\tfrac12)$ with $\delta=2/(K+1)$. The bins of a tree always sum to the **branch-length budget** $n_{\text{branches}}K/2$. The supplementary's paired $\pm1$ moves keep that sum. The default is $K=10$ (`--n_bins`).
+- **Branch-length constraint.** The supplementary fixes $\sum_n b(n)=1$ on a grid over $[0, 0.1]$ with $K=100$. The code fixes the **mean** grid branch length to 1 (commit `ff782c2`). Bin $k$ stands for length $\delta(k+\tfrac12)$ with $\delta=2/(K+1)$. The bins of a tree always sum to the **branch-length budget** $n_{\text{branches}}K/2$. The supplementary's paired $\pm1$ moves keep that sum. The default is $K=50$ (`--n_bins`).
 - **Rate discretisation** (supplementary §"Discretization of rate parameters") was not built. Instead, the $\alpha$ and $\nu$ moves score a clique from its $4K+2$ transition counts (ADR-0016).
 - **Priors.** $\alpha_c\sim U(0,1)$. $\log\nu_c\sim\mathcal{N}(\mu_{\log\nu},\sigma^2_{\log\nu})$, with $\mu_{\log\nu}$ (uniform prior) and $\sigma^2_{\log\nu}$ (fixed Gamma prior, `1,2`) inferred per tree. Branch bins have a uniform prior (`src/Types.h`, `src/TCore.cpp`). The grant names no priors.
 - **Identifiability.** Only $\nu_c t$ enters $P_c$, so $\nu$ is identified only through the branch-length budget (`docs/model_notes/model.tex`, §Identifiability).

@@ -8,7 +8,7 @@ A node's term depends on three things: the bin its branch sits in, its parent's 
 sum over (bin, from, to) of  n(bin, from, to) * log P_bin(from -> to)  +  sum over s of  r(s) * log pi(s)
 ```
 
-That is `4 * n_bins + 2` integers per clique, 42 at the default 10 bins.
+That is `4 * n_bins + 2` integers per clique: 42 at the 10 bins that were the default when this was written, 202 at the current default of 50.
 
 Both moves score one configuration. The walk runs in the alpha pass and not again, and the bins move only in the branch-length move, after nu. So the alpha pass counts each clique once after the walk (`transition_counts::count_transitions`). It reads both of alpha's scores off the counts (`transition_counts::log_likelihood`). The nu move reads its score off the same counts and opens no clique view. `tree_update::run` holds the counts (`TTransitionCountTable`, one block per clique) for one tree update only. The next block update moves the leaves.
 

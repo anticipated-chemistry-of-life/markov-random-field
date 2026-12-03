@@ -21,14 +21,14 @@ from __future__ import annotations
 
 import numpy as np
 
-# ProgramOptions::BRANCH_LENGTHS_BINS, src/cli.h:28
-N_BINS = 10
+# ProgramOptions::BRANCH_LENGTHS_BINS, src/cli.h:31
+N_BINS = 50
 
-# Above this rate the C++ short-circuits to the stationary distribution
-# (TTransitionGrid::STATIONARY_NU_THRESHOLD, src/tree/branch/TTransitionGrid.h).
-# This module never replicates that approximation; callers assert which side of
-# it they are on.
-STATIONARY_NU_THRESHOLD = 25.0
+# A bin whose nu * t exceeds this is short-circuited by the C++ to the stationary
+# distribution (TTransitionGrid::STATIONARY_DECAY_THRESHOLD,
+# src/tree/branch/TTransitionGrid.h). The decay term that drops is below 1.4e-11,
+# so this module evaluates every bin exactly and never replicates the cut.
+STATIONARY_DECAY_THRESHOLD = 25.0
 
 
 def delta(n_bins: int = N_BINS) -> float:

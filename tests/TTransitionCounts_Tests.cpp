@@ -57,7 +57,7 @@ TColumn random_states(std::mt19937_64 &rng, const TPhylogeny &topology, double p
 }
 
 /// Grids over one bin grid: alphas near both ends and in the middle, and rates from slow decay up
-/// past the threshold above which the grid is the stationary distribution in every bin.
+/// past the threshold above which the long bins of the grid are the stationary distribution.
 std::vector<TTransitionGrid> grids_over(std::mt19937_64 &rng, const TBinGrid &bin_grid) {
 	std::uniform_real_distribution<double> alpha(0.01, 0.99);
 	std::uniform_real_distribution<double> log_nu(std::log(0.01), std::log(60.0));

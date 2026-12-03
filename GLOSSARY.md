@@ -123,7 +123,7 @@ _Avoid_: slice, view, buffer, current state
 ## Branch lengths
 
 **Bin**:
-The discrete index, in `0 … n_bins-1`, standing for a branch's length. Branch lengths are never continuous in the model; they are only ever bins.
+The discrete index, in `0 … n_bins-1`, standing for a branch's length. Branch lengths are never continuous in the model; they are only ever bins. Not the buckets of predicted probability in a reliability table, which are unrelated.
 _Avoid_: branch index, discretised length
 
 **Grid branch length**:

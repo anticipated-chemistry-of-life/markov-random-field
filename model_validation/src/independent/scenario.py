@@ -140,13 +140,6 @@ def _draw_tree(
     alphas = rng.uniform(0.0, 1.0, size=n_cliques)
     log_nus = rng.normal(config.mean_log_nu, np.sqrt(config.var_log_nu), size=n_cliques)
     nus = np.exp(log_nus)
-    if nus.max() >= F.STATIONARY_NU_THRESHOLD:
-        raise ValueError(
-            f"A {name} clique drew nu = {nus.max():.2f}, at or past the C++'s "
-            f"stationary short-circuit ({F.STATIONARY_NU_THRESHOLD}). The reference "
-            "does not replicate that approximation, so the two would diverge "
-            "legitimately. Re-seed or lower var_log_nu."
-        )
 
     bins = F.sample_binned_branch_lengths(rng, index.n_branches)
     return TreeTruth(

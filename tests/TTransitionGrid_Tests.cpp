@@ -14,7 +14,12 @@
 
 namespace {
 
-constexpr size_t N_BINS = 10;
+// Matches ProgramOptions::BRANCH_LENGTHS_BINS, so the numbers here are the ones production runs on.
+constexpr size_t N_BINS = 50;
+
+// The grid size the characterisation values were frozen at. Independent of the production default:
+// the frozen numbers pin the formula, and the formula is the same at every grid size.
+constexpr size_t FROZEN_N_BINS = 10;
 
 const std::vector<double> ALPHAS = {0.0, 0.0001, 0.05, 0.3, 0.5, 0.72, 0.95};
 const std::vector<double> NUS    = {0.05, 0.6, 3.0};
@@ -91,10 +96,11 @@ TEST(TransitionGrid, the_stationary_distribution_is_preserved) {
 }
 
 TEST(TransitionGrid, a_long_branch_forgets_the_parent) {
-	// Still below the stationary short-circuit, so this exercises the real recursion.
+	// Still below the stationary short-circuit at the longest bin (12 * 1.94 < 25), so this
+	// exercises the real recursion.
 	const TBinGrid bins(N_BINS);
 	const double alpha = 0.3;
-	const TTransitionGrid grid(alpha, 24.0, bins);
+	const TTransitionGrid grid(alpha, 12.0, bins);
 
 	const size_t longest = N_BINS - 1;
 	EXPECT_NEAR(grid.probability(longest, false, true), alpha, 1e-9);
@@ -161,7 +167,7 @@ TEST(TransitionGrid, the_grid_still_produces_the_values_it_was_extracted_with) {
 	struct TCase {
 		double alpha;
 		double nu;
-		std::array<double, N_BINS> zero_to_one;
+		std::array<double, FROZEN_N_BINS> zero_to_one;
 	};
 
 	const std::vector<TCase> cases = {
@@ -183,10 +189,10 @@ TEST(TransitionGrid, the_grid_still_produces_the_values_it_was_extracted_with) {
 		  0.0041369689374679552}},
 	};
 
-	const TBinGrid bins(N_BINS);
+	const TBinGrid bins(FROZEN_N_BINS);
 	for (const auto &one : cases) {
 		const TTransitionGrid grid(one.alpha, one.nu, bins);
-		for (size_t bin = 0; bin < N_BINS; ++bin) {
+		for (size_t bin = 0; bin < FROZEN_N_BINS; ++bin) {
 			EXPECT_NEAR(grid.probability(bin, false, true), one.zero_to_one[bin], 1e-12)
 			    << "alpha " << one.alpha << " nu " << one.nu << " bin " << bin;
 		}
@@ -198,10 +204,12 @@ TEST(TransitionGrid, the_grid_still_produces_the_values_it_was_extracted_with) {
 // --------------------------------------------------------------------------
 
 TEST(TransitionGrid, neutral_parameters_give_exactly_uninformative_rows) {
-	// The assumption the whole independent-field validation rests on: past the short-circuit, with
-	// alpha 0.5, every row is exactly (0.5, 0.5) -- not approximately.
+	// The assumption the whole independent-field validation rests on: past the short-circuit at
+	// every bin, with alpha 0.5, every row is exactly (0.5, 0.5) -- not approximately. That needs
+	// nu * Delta / 2 > 25, so nu large against the shortest bin.
 	const TBinGrid bins(N_BINS);
-	const double neutral_nu = std::exp(5.0);
+	const double neutral_nu = std::exp(8.0);
+	ASSERT_GT(neutral_nu * bins.grid_branch_length(0), 25.0);
 	const TTransitionGrid grid(0.5, neutral_nu, bins);
 
 	for (size_t bin = 0; bin < N_BINS; ++bin) {
@@ -217,7 +225,7 @@ TEST(TransitionGrid, neutral_parameters_give_exactly_uninformative_rows) {
 TEST(TransitionGrid, the_short_circuit_is_stationary_for_any_alpha) {
 	const TBinGrid bins(N_BINS);
 	const double alpha = 0.72;
-	const TTransitionGrid grid(alpha, std::exp(5.0), bins);
+	const TTransitionGrid grid(alpha, std::exp(8.0), bins);
 
 	for (size_t bin = 0; bin < N_BINS; ++bin) {
 		EXPECT_DOUBLE_EQ(grid.probability(bin, false, true), alpha);
@@ -227,33 +235,43 @@ TEST(TransitionGrid, the_short_circuit_is_stationary_for_any_alpha) {
 	}
 }
 
-TEST(TransitionGrid, the_short_circuit_is_seamless_at_the_mean_branch_but_not_at_a_short_one) {
-	// The nu > 25 threshold was derived at t = 1.0, the mean grid branch length, but it is applied
-	// at every bin -- and bin 0 stands for t = Delta/2, eleven times shorter. So crossing the
-	// threshold is continuous at bin 5 and a visible jump at bin 0.
-	//
-	// This test pins that asymmetry rather than asserting the threshold is uniformly accurate,
-	// which it is not. Neutrality (ADR-0001) is unaffected: the short-circuit writes exactly
-	// (0.5, 0.5), so a pinned dimension is uninformative by construction, not by approximation.
+TEST(TransitionGrid, the_short_circuit_is_seamless_at_every_bin) {
+	// The threshold is on nu * t, so each bin crosses it at its own nu. Crossing it must be
+	// continuous at every bin: the dropped decay term is exp(-25) ~ 1.4e-11.
 	const TBinGrid bins(N_BINS);
 	const double alpha = 0.4;
-	const TTransitionGrid just_below(alpha, 25.0, bins);
-	const TTransitionGrid just_above(alpha, 25.0 + 1e-9, bins);
-
-	const size_t mean_branch = N_BINS / 2;
-	ASSERT_NEAR(bins.grid_branch_length(mean_branch), 1.0, 0.1);
-	for (const bool from : {false, true}) {
-		EXPECT_NEAR(just_below.probability(mean_branch, from, true),
-		            just_above.probability(mean_branch, from, true), 1e-10)
-		    << "the threshold should be seamless where it was derived";
+	for (size_t bin = 0; bin < N_BINS; ++bin) {
+		const double crossing = 25.0 / bins.grid_branch_length(bin);
+		const TTransitionGrid just_below(alpha, crossing * (1.0 - 1e-9), bins);
+		const TTransitionGrid just_above(alpha, crossing * (1.0 + 1e-9), bins);
+		for (const bool from : {false, true}) {
+			EXPECT_NEAR(just_below.probability(bin, from, true),
+			            just_above.probability(bin, from, true), 1e-10)
+			    << "bin " << bin;
+			EXPECT_DOUBLE_EQ(just_above.probability(bin, from, true), alpha) << "bin " << bin;
+		}
 	}
+}
 
-	// Bin 0 is where the approximation is worst; ~6e-2 today. Asserted loosely, as a tripwire: if
-	// this ever shrinks, the threshold has been made bin-aware and this comment is stale.
-	const double jump_at_shortest =
-	    std::abs(just_below.probability(0, false, true) - just_above.probability(0, false, true));
-	EXPECT_GT(jump_at_shortest, 1e-3)
-	    << "the short-circuit no longer jumps at the shortest branch -- has the threshold changed?";
+TEST(TransitionGrid, only_the_bins_past_the_threshold_are_stationary) {
+	// One grid, walked below nu * t = 25 and stationary above it: the short bins still remember
+	// the parent.
+	const TBinGrid bins(N_BINS);
+	const double alpha = 0.4;
+	const double nu    = 40.0;
+	const TTransitionGrid grid(alpha, nu, bins);
+	for (size_t bin = 0; bin < N_BINS; ++bin) {
+		const double t = bins.grid_branch_length(bin);
+		if (nu * t > 25.0) {
+			EXPECT_DOUBLE_EQ(grid.probability(bin, true, true), alpha) << "bin " << bin;
+		} else {
+			EXPECT_NEAR(grid.probability(bin, true, true), numerical_expm(alpha, nu, t, true, true),
+			            1e-12)
+			    << "bin " << bin;
+		}
+	}
+	// 0.4 + 0.6 * exp(-40 / 51) ~ 0.67, where the stationary row would say 0.4.
+	EXPECT_GT(grid.probability(0, true, true), alpha + 0.2) << "bin 0 should not be stationary";
 }
 
 // --------------------------------------------------------------------------

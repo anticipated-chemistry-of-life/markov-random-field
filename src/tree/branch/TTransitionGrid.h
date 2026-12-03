@@ -25,6 +25,7 @@
 
 #include "TBinGrid.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -34,19 +35,19 @@
 /// One clique's transition matrices, one per bin, plus its stationary distribution.
 class TTransitionGrid {
 private:
-	/// Above this rate the grid short-circuits to exact (1-alpha, alpha) rows. Threshold from
+	/// A bin whose `nu * t` exceeds this gets exact (1-alpha, alpha) rows instead of the walked
+	/// matrix. Threshold from
 	/// https://github.com/anticipated-chemistry-of-life/RMF-manuscript/blob/34ac59ccf4b6e70135dd22d13a8604d690965725/R-scripts/when_to_use_stationary_for_P.R
 	///
-	/// It was derived at a branch length of 1 -- the *mean* grid branch length -- where exp(-nu *
-	/// t) is indeed below 1e-10. It is applied at every bin regardless, and bin 0 stands for Delta
-	/// / 2 ~ 0.09, so at nu just past the threshold the shortest branch is off by ~6e-2 rather than
-	/// 1e-10. Reaching 1e-10 at bin 0 would need nu > 248.
+	/// It was derived as `nu > 25` at a branch length of 1, and is applied per bin as `nu * t > 25`
+	/// so that it means the same thing at every bin: the decay term `exp(-nu * t)` it drops is
+	/// below 1.4e-11 wherever it applies. Grid lengths rise with the bin, so the stationary bins
+	/// are always a tail of the grid, and a grid can be walked below the threshold and stationary
+	/// above it.
 	///
-	/// This does not weaken neutrality (ADR-0001): a pinned dimension gets exactly (0.5, 0.5) here
-	/// by construction, so it is uninformative regardless of what the true process would have said.
-	/// It does mean a species clique whose nu wanders past 25 sees its short branches jump.
-	/// `TTransitionGrid_Tests` pins the asymmetry.
-	static constexpr double STATIONARY_NU_THRESHOLD = 25.0;
+	/// Neutrality (ADR-0001) holds only where every bin is past the threshold, i.e.
+	/// `nu * Delta / 2 > 25`; a pinned dimension needs a nu large against the *shortest* bin.
+	static constexpr double STATIONARY_DECAY_THRESHOLD = 25.0;
 
 	/// `_matrices[bin][from * 2 + to]` is P(child = to | parent = from) across that bin's branch.
 	std::vector<std::array<double, 4>> _matrices;
@@ -75,11 +76,6 @@ public:
 	TTransitionGrid(double alpha, double nu, const TBinGrid &bins) : _alpha(alpha) {
 		_matrices.resize(bins.n_bins());
 
-		if (nu > STATIONARY_NU_THRESHOLD) {
-			for (auto &matrix : _matrices) { matrix = {1.0 - alpha, alpha, 1.0 - alpha, alpha}; }
-			return;
-		}
-
 		const double delta = bins.delta();
 		// Step matrix is also called matrix alpha in the supplementary notes.
 		const auto step    = transition(alpha, nu, delta);
@@ -93,9 +89,15 @@ public:
 		// `TBinGrid` refuses (TBinGrid.h) where this constructor cannot see it -- so at -O3 it
 		// warns about dereferencing the null an empty vector hands back, and -Werror stops the
 		// build. Indexing nothing also states the invariant better than a guard would.
-		for (auto &bin_matrix : _matrices) {
-			bin_matrix = matrix;
-			matrix     = product(matrix, step);
+		size_t bin = 0;
+		for (auto it = _matrices.begin(); it != _matrices.end(); ++it, ++bin) {
+			if (nu * bins.grid_branch_length(bin) > STATIONARY_DECAY_THRESHOLD) {
+				std::fill(it, _matrices.end(),
+				          std::array<double, 4>{1.0 - alpha, alpha, 1.0 - alpha, alpha});
+				return;
+			}
+			*it    = matrix;
+			matrix = product(matrix, step);
 		}
 	}
 

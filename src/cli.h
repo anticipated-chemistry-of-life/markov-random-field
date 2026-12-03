@@ -28,7 +28,7 @@ public:
 
 	static inline double EPSILON = 0.001;
 
-	static inline size_t BRANCH_LENGTHS_BINS = 10;
+	static inline size_t BRANCH_LENGTHS_BINS = 50;
 
 	static inline bool FIX_Y = false;
 
