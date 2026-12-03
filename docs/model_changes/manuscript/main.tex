@@ -131,7 +131,6 @@ chapterinoneline, % Uncomment to place the chapter title next to the number on o
 \linespread{1.25}
 \begin{document}
 
-
 \frontmatter % Use roman page numbering style (i, ii, iii, iv...) for the pre-content pages
 
 \pagestyle{plain} % Default to the plain heading style until the thesis style is called for the body content
@@ -200,7 +199,6 @@ chapterinoneline, % Uncomment to place the chapter title next to the number on o
 
 \end{abbreviations}
 
-
 %----------------------------------------------------------------------------------------
 %	THESIS CONTENT - CHAPTERS
 %----------------------------------------------------------------------------------------
@@ -235,10 +233,10 @@ where $\P_d(\Y \mid \btheta_d)$ is the marginal probability of the leaf states a
 \begin{figure}
 	\centering
 	\begin{tikzpicture}[
-		var/.style={circle, draw, minimum size=11mm, inner sep=0pt},
-		obs/.style={var, fill=black!12},
-		par/.style={rectangle, draw, rounded corners, inner sep=3pt, font=\small},
-		->, >={Stealth[length=2mm]}, node distance=9mm and 12mm]
+			var/.style={circle, draw, minimum size=11mm, inner sep=0pt},
+			obs/.style={var, fill=black!12},
+			par/.style={rectangle, draw, rounded corners, inner sep=3pt, font=\small},
+			->, >={Stealth[length=2mm]}, node distance=9mm and 12mm]
 		\node[var] (Y) {$\Y$};
 		\node[var, above left=of Y] (Zs) {$\Z^s$};
 		\node[var, above right=of Y] (Zm) {$\Z^m$};
@@ -273,7 +271,7 @@ where $\P_d(\Y \mid \btheta_d)$ is the marginal probability of the leaf states a
 \begin{equation}
 	\bLambda_c = \nu_c
 	\begin{pmatrix}
-		-\alpha_c  & \alpha_c    \\
+		-\alpha_c  & \alpha_c      \\
 		1-\alpha_c & -(1-\alpha_c) \\
 	\end{pmatrix}
 \end{equation}
@@ -311,9 +309,9 @@ Marginalizing the corruption gives the link
 	\label{eq:link}
 	\P(Y_{ij}=1 \mid Z^s_{ij}, Z^m_{ij}, \omega) =
 	\begin{cases}
-		(1-\omega)^2      & \mathrm{if\ } Z^s_{ij} = Z^m_{ij} = 1, \\
-		\omega(1-\omega)  & \mathrm{if\ } Z^s_{ij} + Z^m_{ij} = 1, \\
-		\omega^2          & \mathrm{if\ } Z^s_{ij} = Z^m_{ij} = 0.
+		(1-\omega)^2     & \mathrm{if\ } Z^s_{ij} = Z^m_{ij} = 1, \\
+		\omega(1-\omega) & \mathrm{if\ } Z^s_{ij} + Z^m_{ij} = 1, \\
+		\omega^2         & \mathrm{if\ } Z^s_{ij} = Z^m_{ij} = 0.
 	\end{cases}
 \end{equation}
 The AND encodes that an NP occurs in a species only if both phylogenies allow it, so the field is sparser than either tree field. A single scalar $\omega \in (0, \tfrac12)$ is shared by both trees: at $\omega=0$ the link is deterministic, and above $\tfrac12$ the tree fields would be anti-correlated with the field.
@@ -333,8 +331,8 @@ where $\btheta_\D$ denotes the parameters of the data sources. Each data source 
 
 \paragraph{Priors} Each clique has its own stationary frequency and switching rate. We assume
 \begin{align*}
-	\alpha_c &\sim \Unif(0,1), &
-	\log \nu_c &\sim \Normal(\mu_d, \sigma^2_d) \text{ for } c \in \C_d,
+	\alpha_c   & \sim \Unif(0,1),                                         &
+	\log \nu_c & \sim \Normal(\mu_d, \sigma^2_d) \text{ for } c \in \C_d,
 \end{align*}
 with a flat prior on $\mu_d$ and $\sigma^2_d \sim \GammaDist(1, 2)$ (shape, rate), inferred separately for each tree. Binned branch lengths have a uniform prior subject to the mean constraint. The error probability has an exponential prior truncated to its support, $\omega \sim \Exponential(\lambda_\omega)$ on $(0,\tfrac12)$, with $\lambda_\omega = 200$ by default (prior mean $0.005$). The priors on the data source parameters are given with each source.
 
@@ -410,7 +408,7 @@ with feature weights
 \begin{equation*}
 	w_f(a) =
 	\begin{cases}
-		\ell_{fa} & \mathrm{if\ } a \in \Jin_f,\\
+		\ell_{fa} & \mathrm{if\ } a \in \Jin_f, \\
 		W_{U,f}   & \mathrm{if\ } a = U,
 	\end{cases}
 \end{equation*}
@@ -418,8 +416,8 @@ where Equation~\eqref{eq:ms-likelihood} holds up to a constant that depends neit
 \begin{equation*}
 	\frac{\ell_{fj}}{W_{U,f}} \times
 	\begin{cases}
-		\eta_{\varphi(r)j}/(1-\eta_{\varphi(r)j}) & \mathrm{if\ } Y_{\sigma(r)j} = 1,\\
-		\kappa/(1-\kappa)                          & \mathrm{if\ } Y_{\sigma(r)j} = 0,
+		\eta_{\varphi(r)j}/(1-\eta_{\varphi(r)j}) & \mathrm{if\ } Y_{\sigma(r)j} = 1, \\
+		\kappa/(1-\kappa)                         & \mathrm{if\ } Y_{\sigma(r)j} = 0,
 	\end{cases}
 \end{equation*}
 the likelihood ratio times the candidate's detection odds, compared against the unknown weight.
@@ -521,22 +519,22 @@ A swap onto a feature for which $j$ is not a candidate is rejected rather than r
 	\small
 	\begin{tabular}{@{}llll@{}}
 		\toprule
-		Parameter & Prior & Initial value & Option \\
+		Parameter               & Prior                                        & Initial value      & Option                                     \\
 		\midrule
-		$\alpha_c$ & $\Unif(0,1)$ & & \\
-		$\log \nu_c$ & $\Normal(\mu_d, \sigma^2_d)$ & & \\
-		$\mu_d$ & flat & & \\
-		$\sigma^2_d$ & $\GammaDist(1,2)$ & & \\
-		$b(n)$ & uniform on bins & from input tree & \texttt{--n\_bins} ($K=10$) \\
-		$\omega$ & $\Exponential(200)$ on $(0,\tfrac12)$ & $0.005$ & \texttt{--error\_probability\_prior\_rate} \\
-		$\gamma_s, \gamma_m$ & $\GammaDist(1,1)$ & $1.1$ & \texttt{--gamma\_prior\_parameters} \\
-		$\epsilon$ & $\BetaDist(1,1)$ & $0.001$ & \texttt{--epsilon\_prior\_parameters} \\
-		$\eta_{\varphi j}$ & uniform on $\{0, \ldots, \tfrac{254}{255}\}$ & $\tfrac{128}{255}$ & \\
-		$\kappa$ & $\BetaDist(0.3, 5)$ & $0.001$ & \\
-		$\rho$ & fixed input & & \texttt{--ms\_unknown\_rate} \\
-		$\tau$ & fixed input & & \texttt{--ms\_outside\_rate} (pending) \\
-		$\beta$ & tuning & $0.1$ & \texttt{--ms\_proba\_move\_to\_unknown} \\
-		$\epsilon_{\mathrm{D}}$ & $\Unif(0,1)$ & $0.1$ & \\
+		$\alpha_c$              & $\Unif(0,1)$                                 &                    &                                            \\
+		$\log \nu_c$            & $\Normal(\mu_d, \sigma^2_d)$                 &                    &                                            \\
+		$\mu_d$                 & flat                                         &                    &                                            \\
+		$\sigma^2_d$            & $\GammaDist(1,2)$                            &                    &                                            \\
+		$b(n)$                  & uniform on bins                              & from input tree    & \texttt{--n\_bins} ($K=10$)                \\
+		$\omega$                & $\Exponential(200)$ on $(0,\tfrac12)$        & $0.005$            & \texttt{--error\_probability\_prior\_rate} \\
+		$\gamma_s, \gamma_m$    & $\GammaDist(1,1)$                            & $1.1$              & \texttt{--gamma\_prior\_parameters}        \\
+		$\epsilon$              & $\BetaDist(1,1)$                             & $0.001$            & \texttt{--epsilon\_prior\_parameters}      \\
+		$\eta_{\varphi j}$      & uniform on $\{0, \ldots, \tfrac{254}{255}\}$ & $\tfrac{128}{255}$ &                                            \\
+		$\kappa$                & $\BetaDist(0.3, 5)$                          & $0.001$            &                                            \\
+		$\rho$                  & fixed input                                  &                    & \texttt{--ms\_unknown\_rate}               \\
+		$\tau$                  & fixed input                                  &                    & \texttt{--ms\_outside\_rate} (pending)     \\
+		$\beta$                 & tuning                                       & $0.1$              & \texttt{--ms\_proba\_move\_to\_unknown}    \\
+		$\epsilon_{\mathrm{D}}$ & $\Unif(0,1)$                                 & $0.1$              &                                            \\
 		\bottomrule
 	\end{tabular}
 	\caption{Parameters, priors and defaults of the implementation. Shape--rate parametrization for Gamma distributions.}
@@ -549,7 +547,6 @@ A swap onto a feature for which $j$ is not a candidate is rejected rather than r
 \renewcommand{\bibname}{References}
 \bibliographystyle{unsrturl}
 \bibliography{references}
-
 
 %----------------------------------------------------------------------------------------
 
