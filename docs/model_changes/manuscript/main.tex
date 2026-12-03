@@ -397,7 +397,6 @@ The product is common to all hypotheses and cancels. The prior of a candidate is
 	\label{eq:unknown-weight}
 	W_{U,f} = \rho\, n_f + \tau \sum_{l \in \Jout_f} \ell_{fl}.
 \end{equation}
-\alert{Implementation pending (issue \#115): the current code uses $\tau = 0$.}
 
 \textit{Likelihood.} Combining detection and annotation, the LC-MSMS data of run $r$ and its assignments have density
 \begin{equation}
@@ -532,7 +531,7 @@ A swap onto a feature for which $j$ is not a candidate is rejected rather than r
 		$\eta_{\varphi j}$      & uniform on $\{0, \ldots, \tfrac{254}{255}\}$ & $\tfrac{128}{255}$ &                                            \\
 		$\kappa$                & $\BetaDist(0.3, 5)$                          & $0.001$            &                                            \\
 		$\rho$                  & fixed input                                  &                    & \texttt{--ms\_unknown\_rate}               \\
-		$\tau$                  & fixed input                                  &                    & \texttt{--ms\_outside\_rate} (pending)     \\
+		$\tau$                  & fixed input                                  &                    & \texttt{--ms\_outside\_rate}               \\
 		$\beta$                 & tuning                                       & $0.1$              & \texttt{--ms\_proba\_move\_to\_unknown}    \\
 		$\epsilon_{\mathrm{D}}$ & $\Unif(0,1)$                                 & $0.1$              &                                            \\
 		\bottomrule
