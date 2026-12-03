@@ -13,6 +13,9 @@ FLAGS="${ACOL_DATA_FLAGS:-lm}"
 # on epsilon: the check asks whether the cited paper reports the pair, not whether the paper is
 # right.
 EPSILON_PRIOR="4,1.5e6"
+# Start epsilon at the prior mean: from the default start, 0.001, the chain moves slowly under
+# this prior.
+EPSILON_START="2.7e-6"
 # The unknown rate rho: the unknown molecule's weight per structure proposed for a feature
 # (ADR-0018). 1.4 is 122, the unknown weight ADR-0018 reads off the held-out odds, over the mean
 # of about 87 rows per feature there. It is an input, not an estimate. Its source is to be the
@@ -49,4 +52,5 @@ pixi run "$ACOL" infer \
     --ms_data ms_data.tsv \
     --ms_unknown_rate "$MS_UNKNOWN_RATE" \
     --ms_outside_rate "$MS_OUTSIDE_RATE" \
-    --epsilon_prior_parameters "$EPSILON_PRIOR"
+    --epsilon_prior_parameters "$EPSILON_PRIOR" \
+    --epsilon "$EPSILON_START"
