@@ -8,12 +8,12 @@ the header
 ``species extract run filter feature molecule log_correct_density log_incorrect_density``,
 which ``--ms_data`` takes.
 
-``run`` is the export's ``run_id``. ``filter`` is a label composed from the acquisition
-conditions ``--filter_by`` lists, comma-separated, out of ``ionization_mode``,
-``instrument_type`` and ``extraction_method``; it defaults to ``ionization_mode`` alone,
-so each data set splits its runs by ionization mode. The label joins the chosen
-conditions with ``-``, and whitespace and ``_`` inside a condition also become ``-``,
-because acol rejects a filter label holding either.
+``run`` is the export's ``run_id``. ``filter`` is a label built from acquisition
+conditions. ``--filter_by`` lists them, comma-separated, out of ``ionization_mode``,
+``instrument_type`` and ``extraction_method``. The default is ``ionization_mode`` alone.
+Each data set then splits its runs by ionization mode. The label joins the chosen
+conditions with ``-``. Whitespace and ``_`` inside a condition also become ``-``. acol
+rejects a filter label that holds either.
 
 Spaces in species and molecule names become underscores, as in the trees
 ``data_prep.py`` writes. So names match the tree leaves exactly, and acol needs no
@@ -45,14 +45,9 @@ SCORES_TO_MS_DATA = {
 CONDITIONS = ["ionization_mode", "instrument_type", "extraction_method"]
 
 MS_DATA_HEADER = [
-    "species",
-    "extract",
-    "run",
-    "filter",
-    "feature",
-    "molecule",
-    "log_correct_density",
-    "log_incorrect_density",
+    column
+    for name in SCORES_TO_MS_DATA.values()
+    for column in ([name, "filter"] if name == "run" else [name])
 ]
 
 DENSITY_COLUMNS = [
@@ -70,10 +65,7 @@ def missing_rows(ms_data: pl.DataFrame, columns: list[str]) -> pl.DataFrame:
 
 
 def filter_label(conditions: list[str]) -> pl.Expr:
-    """The conditions joined with `-`, each with its whitespace and `_` turned into `-`.
-
-    acol rejects a label that holds whitespace or `_`, and `-` keeps the parts readable.
-    """
+    """The conditions joined with `-`. Whitespace and `_` inside a condition become `-`."""
     return pl.concat_str(
         [
             pl.col(c).str.strip_chars().str.replace_all(r"[\s_]", "-")

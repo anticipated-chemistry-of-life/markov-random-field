@@ -12,7 +12,7 @@ EXPORT_HEADER = (
 )
 
 
-def run_ms_prep(tmp_path: Path, rows: list[str], *options: str):
+def _run_ms_prep(tmp_path: Path, rows: list[str], *options: str):
     scores = tmp_path / "scores.csv"
     scores.write_text("\n".join([EXPORT_HEADER, *rows]) + "\n")
     out = tmp_path / "ms_data.tsv"
@@ -23,7 +23,7 @@ def run_ms_prep(tmp_path: Path, rows: list[str], *options: str):
 
 
 def test_default_label_is_the_ionization_mode(tmp_path):
-    result, out = run_ms_prep(
+    result, out = _run_ms_prep(
         tmp_path,
         [
             "Homo sapiens,E1,R1,F1,AAAA,pos,Q Exactive,ethyl_acetate,-1.5,-2.5",
@@ -40,7 +40,7 @@ def test_default_label_is_the_ionization_mode(tmp_path):
 
 
 def test_label_joins_the_chosen_conditions_and_dashes_spaces_and_underscores(tmp_path):
-    result, out = run_ms_prep(
+    result, out = _run_ms_prep(
         tmp_path,
         ["Homo sapiens,E1,R1,F1,AAAA,pos,Q Exactive,ethyl_acetate,-1.5,-2.5"],
         "--filter_by",
@@ -54,7 +54,7 @@ def test_label_joins_the_chosen_conditions_and_dashes_spaces_and_underscores(tmp
 
 
 def test_a_row_without_a_chosen_condition_stops_the_script(tmp_path):
-    result, out = run_ms_prep(
+    result, out = _run_ms_prep(
         tmp_path,
         [
             "Homo sapiens,E1,R1,F1,AAAA,pos,,ethyl_acetate,-1.5,-2.5",
