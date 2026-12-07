@@ -122,7 +122,7 @@ LEAVES = {"A", "B"}
 
 
 def _assignment(rows):
-    """`rows`: (feature, molecule, value) for one species and extract."""
+    """`rows`: (feature, molecule, value) for one species and run."""
     return pd.DataFrame(
         [("sp", "e", f, m, v) for f, m, v in rows], columns=KEY + ["molecule", "fraction"]
     )

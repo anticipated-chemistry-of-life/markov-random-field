@@ -4,9 +4,9 @@
 #include "coretools/Main/TError.h"
 #include "fast_float/fast_float.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
-#include <map>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -18,8 +18,40 @@
 namespace mass_spec_file {
 namespace {
 
-const std::vector<std::string> HEADER = {
-    "species", "extract", "feature", "molecule", "log_correct_density", "log_incorrect_density"};
+/// The columns of the file, in header order.
+enum Column : size_t {
+	SPECIES,
+	EXTRACT,
+	RUN,
+	FILTER,
+	FEATURE,
+	MOLECULE,
+	LOG_CORRECT_DENSITY,
+	LOG_INCORRECT_DENSITY
+};
+
+const std::vector<std::string> HEADER = {"species",
+                                         "extract",
+                                         "run",
+                                         "filter",
+                                         "feature",
+                                         "molecule",
+                                         "log_correct_density",
+                                         "log_incorrect_density"};
+
+/// A filter label is not empty, and holds neither whitespace nor `_`. The next filters name trace
+/// columns `filter_proba_<filter>_<molecule leaf>`, and a molecule leaf may hold `_`.
+void check_filter_label(std::string_view label, const std::string &filename, size_t line) {
+	const bool bad = label.empty() || std::any_of(label.begin(), label.end(), [](char c) {
+		                 return c == '_' || std::isspace(static_cast<unsigned char>(c)) != 0;
+	                 });
+	if (bad) {
+		throw coretools::TUserError("Line ", line, " of the mass-spec file '", filename,
+		                            "' has the filter label '", label,
+		                            "'. A filter label must not be empty, and must hold neither "
+		                            "whitespace nor '_'.");
+	}
+}
 
 /// A log density is any finite number: the densities are on the log scale, so there is no sign
 /// to enforce. A missing value, which the export writes for a structure its model never
@@ -54,11 +86,34 @@ struct TFeatureRows {
 struct TRunRows {
 	size_t species = 0;
 	std::string extract;
+	std::string run;
+	std::string filter;
 	std::unordered_map<std::string, size_t> feature_of_id;
 	/// The id of each entry of `features`.
 	std::vector<std::string> feature_ids;
 	std::vector<TFeatureRows> features;
 };
+
+/// What every row of one run must agree on, and where the run went.
+struct TRunHead {
+	std::string extract;
+	std::string filter;
+	/// The line that first named the run.
+	size_t first_line = 0;
+	/// The run's entry among the kept runs. Unused for a run of a species that is no leaf.
+	size_t index      = 0;
+};
+
+/// Throws unless `value`, the `column` of a row of the run `head`, is `expected`.
+void check_run_agrees(std::string_view column, std::string_view value, const std::string &expected,
+                      const TRunHead &head, std::string_view species, std::string_view run,
+                      const std::string &filename, size_t line) {
+	if (value == expected) { return; }
+	throw coretools::TUserError(
+	    "Line ", line, " of the mass-spec file '", filename, "' gives run '", run, "' of species '",
+	    species, "' the ", column, " '", value, "', but line ", head.first_line, " gave it the ",
+	    column, " '", expected, "'. Every row of a run must name one ", column, ".");
+}
 
 [[nodiscard]] std::unordered_map<std::string, uint32_t>
 index_of_name(const std::vector<std::string> &names) {
@@ -188,70 +243,96 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 	coretools::TInputFile file(filename, coretools::FileType::Header, "\t");
 	if (file.header() != HEADER) {
 		throw coretools::TUserError("The mass-spec file '", filename,
-		                            "' must have the tab-separated header 'species extract feature "
-		                            "molecule log_correct_density log_incorrect_density'.");
+		                            "' must have the tab-separated header 'species extract run "
+		                            "filter feature molecule log_correct_density "
+		                            "log_incorrect_density'.");
 	}
 
-	std::map<std::pair<size_t, std::string>, size_t> run_of_key;
+	// keyed by the species name, a tab and the run id
+	std::unordered_map<std::string, TRunHead> run_heads;
 	std::vector<TRunRows> runs;
 	std::unordered_set<std::string> seen_rows;
 	std::unordered_set<std::string> skipped_species;
 	std::unordered_set<std::string> skipped_molecules;
 	for (; !file.empty(); file.popFront()) {
-		const std::string species_name(file.get(0));
-		const std::string molecule_name(file.get(3));
-		const double log_correct =
-		    parse_log_density(file.get(4), HEADER[4], filename, file.curLine());
-		const double log_incorrect =
-		    parse_log_density(file.get(5), HEADER[5], filename, file.curLine());
+		// curLine counts the rows from 0, and the header is line 1 of the file
+		const size_t line                   = file.curLine() + 2;
+		const std::string_view species_name = file.get(SPECIES);
+		const std::string_view extract      = file.get(EXTRACT);
+		const std::string_view run_id       = file.get(RUN);
+		const std::string_view filter       = file.get(FILTER);
+		const std::string_view feature_id   = file.get(FEATURE);
+		const std::string_view molecule     = file.get(MOLECULE);
+		const double log_correct   = parse_log_density(file.get(LOG_CORRECT_DENSITY),
+		                                               HEADER[LOG_CORRECT_DENSITY], filename, line);
+		const double log_incorrect = parse_log_density(
+		    file.get(LOG_INCORRECT_DENSITY), HEADER[LOG_INCORRECT_DENSITY], filename, line);
 		// two finite densities can still differ by more than a double holds
 		const double log_ratio = log_correct - log_incorrect;
 		if (!std::isfinite(log_ratio)) {
-			throw coretools::TUserError("Line ", file.curLine(), " of the mass-spec file '",
-			                            filename,
+			throw coretools::TUserError("Line ", line, " of the mass-spec file '", filename,
 			                            "' has a likelihood ratio that is not a finite "
 			                            "number on the log scale.");
 		}
-		std::string row_key = species_name;
-		for (const size_t column : {1, 2, 3}) {
+		check_filter_label(filter, filename, line);
+
+		std::string run_key(species_name);
+		run_key.push_back('\t');
+		run_key.append(run_id);
+		std::string row_key = run_key;
+		for (const auto column : {feature_id, molecule}) {
 			row_key.push_back('\t');
-			row_key.append(file.get(column));
+			row_key.append(column);
 		}
 		if (!seen_rows.insert(std::move(row_key)).second) {
-			throw coretools::TUserError("Line ", file.curLine(), " of the mass-spec file '",
-			                            filename,
-			                            "' repeats the (species, extract, feature, molecule) of "
-			                            "an earlier row.");
+			throw coretools::TUserError("Line ", line, " of the mass-spec file '", filename,
+			                            "' repeats the (species, run, feature, molecule) of an "
+			                            "earlier row.");
 		}
 
-		const auto species_it = species_index.find(species_name);
+		const auto [head_it, new_run] = run_heads.try_emplace(
+		    std::move(run_key),
+		    TRunHead{std::string(extract), std::string(filter), line, runs.size()});
+		const auto &head = head_it->second;
+		if (!new_run) {
+			check_run_agrees("filter", filter, head.filter, head, species_name, run_id, filename,
+			                 line);
+			check_run_agrees("extract", extract, head.extract, head, species_name, run_id, filename,
+			                 line);
+		}
+
+		const auto species_it = species_index.find(std::string(species_name));
 		if (species_it == species_index.end()) {
-			skipped_species.insert(species_name);
+			skipped_species.emplace(species_name);
 			continue;
 		}
-		const auto [run_it, new_run] =
-		    run_of_key.try_emplace({species_it->second, std::string(file.get(1))}, runs.size());
 		if (new_run) {
-			runs.push_back(TRunRows{species_it->second, std::string(file.get(1)), {}, {}, {}});
+			runs.push_back(TRunRows{species_it->second,
+			                        std::string(extract),
+			                        std::string(run_id),
+			                        std::string(filter),
+			                        {},
+			                        {},
+			                        {}});
 		}
-		auto &run = runs[run_it->second];
+		auto &run = runs[head.index];
 
 		const auto [feature_it, new_feature] =
-		    run.feature_of_id.try_emplace(std::string(file.get(2)), run.features.size());
+		    run.feature_of_id.try_emplace(std::string(feature_id), run.features.size());
 		if (new_feature) {
 			run.features.emplace_back();
-			run.feature_ids.emplace_back(file.get(2));
+			run.feature_ids.emplace_back(feature_id);
 		}
 		auto &feature = run.features[feature_it->second];
 
 		// Every proposed structure counts toward n_f. An outside structure is no candidate, but
 		// its likelihood ratio enters the unknown weight.
 		++feature.number_of_rows;
-		const auto molecule_it = molecule_index.find(molecule_name);
+		const auto molecule_it = molecule_index.find(std::string(molecule));
 		if (molecule_it == molecule_index.end()) {
-			skipped_molecules.insert(molecule_name);
+			skipped_molecules.emplace(molecule);
 			feature.outside_log_ratios.push_back(log_ratio);
-			feature.outside_molecules.push_back(molecule_name);
+			feature.outside_molecules.emplace_back(molecule);
 			continue;
 		}
 		feature.candidates.emplace_back(molecule_it->second, log_ratio);
@@ -263,19 +344,29 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 	// a stable sort keeps the runs of one species in the order the file first names them
 	std::stable_sort(runs.begin(), runs.end(),
 	                 [](const auto &a, const auto &b) { return a.species < b.species; });
-	auto next_run = runs.begin();
+	auto next_run             = runs.begin();
+	// the filter of the first loaded run
+	const std::string *filter = nullptr;
 	for (size_t species = 0; species < species_leaves.size(); ++species) {
 		loaded.runs_per_species.push_back();
 		loaded.labels.push_back();
 		for (; next_run != runs.end() && next_run->species == species; ++next_run) {
-			TRunLabels labels{next_run->extract, {}, {}};
+			TRunLabels labels{next_run->extract, next_run->run, {}, {}};
 			auto run =
 			    build_run(*next_run, log_unknown_rate, log_outside_rate, loaded.report, labels);
 			// a run whose every feature went unloaded observes nothing
-			if (!run.empty()) {
-				loaded.runs_per_species.pushToLast(std::move(run));
-				loaded.labels.pushToLast(std::move(labels));
+			if (run.empty()) { continue; }
+			if (filter == nullptr) {
+				filter = &next_run->filter;
+			} else if (*filter != next_run->filter) {
+				throw coretools::TUserError(
+				    "The loaded runs of the mass-spec file '", filename, "' name the filters '",
+				    *filter, "' and '", next_run->filter,
+				    "'. Several filters are not supported yet: every loaded run must name one "
+				    "filter.");
 			}
+			loaded.runs_per_species.pushToLast(std::move(run));
+			loaded.labels.pushToLast(std::move(labels));
 		}
 	}
 	return loaded;

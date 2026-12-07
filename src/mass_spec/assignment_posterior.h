@@ -108,7 +108,7 @@ public:
 	}
 };
 
-/// Writes `filename`: one row per (species, extract, feature, explanation), with the fraction of
+/// Writes `filename`: one row per (species, run, feature, explanation), with the fraction of
 /// the counted iterations the feature spent on that explanation. Every candidate, every outside
 /// structure and the row `mass_spec_file::UNLISTED_MOLECULE_NAME` have a row, zero fractions
 /// included. The unknown molecule has no row of its own.

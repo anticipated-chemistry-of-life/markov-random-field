@@ -26,8 +26,8 @@ template<typename Container>
 	return product;
 }
 
-// Number of mass-spec filters the model sizes the filter-probability parameter for. The mass-spec
-// file names no filter, so the loader gives every run this single one, filter 0.
+// Number of mass-spec filters the model sizes the filter-probability parameter for. The loader
+// accepts one filter label among the loaded runs, and gives every run this single one, filter 0.
 static constexpr size_t NUMBER_OF_MS_FILTERS = 1;
 
 // The largest index TypeFilterProbability's domain can reach. stattools's automatic

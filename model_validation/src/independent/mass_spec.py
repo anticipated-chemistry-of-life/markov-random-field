@@ -64,6 +64,8 @@ OUTSIDE_FEATURE_RATIO = 2.0
 N_FILTER_LEVELS = 255
 """Filter probabilities live on the byte grid `i / 255`, `i` in `0..254`: the C++
 caps the index at 254 (`MAX_FILTER_PROBABILITY_INDEX`), so exactly 1 is not a level."""
+FILTER = "positive"
+"""The filter label of every run. The loader takes one filter among the loaded runs."""
 
 
 @dataclass(frozen=True)
@@ -251,6 +253,8 @@ class Feature:
     species: int
     """Species leaf number."""
     extract: str
+    run: str
+    """The run id, unique within the species. Each run has its own extract."""
     feature: str
     candidates: np.ndarray
     """Structure numbers of the proposed structures: molecule leaves, then outside molecules.
@@ -409,7 +413,7 @@ def simulate(
                 features.append(
                     _draw_feature(
                         rng, options, densities, int(species), f"extract_{run + 1}",
-                        f"feature_{number}", int(source), n_structures,
+                        f"run_{run + 1}", f"feature_{number}", int(source), n_structures,
                     )
                 )
     return MassSpecTruth(
@@ -504,6 +508,7 @@ def _draw_feature(
     densities: HistogramDensities | None,
     species: int,
     extract: str,
+    run: str,
     feature: str,
     source: int,
     n_structures: int,
@@ -522,6 +527,7 @@ def _draw_feature(
     return Feature(
         species=species,
         extract=extract,
+        run=run,
         feature=feature,
         candidates=candidates,
         scores=x,
@@ -549,7 +555,7 @@ def write_data(
     species: TreeIndex,
     molecules: TreeIndex,
 ) -> None:
-    """The loader's six columns."""
+    """The loader's eight columns. Every run has the filter `FILTER`."""
     species_names = species.leaf_names()
     molecule_names = structure_names(molecules, truth.options.outside_pool)
     frames = [
@@ -557,6 +563,8 @@ def write_data(
             {
                 "species": species_names[f.species],
                 "extract": f.extract,
+                "run": f.run,
+                "filter": FILTER,
                 "feature": f.feature,
                 "molecule": molecule_names[f.candidates],
                 "log_correct_density": f.log_correct,
@@ -576,7 +584,7 @@ def write_assignment(
 ) -> None:
     """The true assignment, in the layout of the C++ assignment posterior.
 
-    One row per species, extract, feature and explanation: every candidate and `<unlisted>`.
+    One row per species, run, feature and explanation: every candidate and `<unlisted>`.
     The true explanation has the fraction 1 and every other row 0, so the files join row by
     row. `<unlisted>` is the answer of a feature with no molecule. Under Top-k it is also the
     answer of a feature whose true structure ranks below k.
@@ -590,6 +598,7 @@ def write_assignment(
                 (
                     species_names[f.species],
                     f.extract,
+                    f.run,
                     f.feature,
                     molecule_names[molecule],
                     int(molecule == f.true_molecule),
@@ -599,13 +608,14 @@ def write_assignment(
             (
                 species_names[f.species],
                 f.extract,
+                f.run,
                 f.feature,
                 UNLISTED,
                 int(f.listed_truth is None),
             )
         )
     pd.DataFrame(
-        rows, columns=["species", "extract", "feature", "molecule", "fraction"]
+        rows, columns=["species", "extract", "run", "feature", "molecule", "fraction"]
     ).to_csv(path, sep="\t", index=False)
 
 

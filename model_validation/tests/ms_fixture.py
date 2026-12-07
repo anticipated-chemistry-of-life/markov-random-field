@@ -59,6 +59,8 @@ FEATURES = (
     ("s2", "feature_0", ("m2", "m4"), None),
 )
 EXTRACT = "extract_1"
+RUN = "run_1"
+FILTER = "positive"
 UNLISTED = "<unlisted>"
 
 FILTER_INDICES = {"m1": 100, "m2": 200, "m3": 50, "m4": 150}
@@ -95,7 +97,6 @@ Kappa misses.
 """
 MISS = 5.0
 N_ITERATIONS = 60
-FEATURE_KEY = ["species", "extract", "feature"]
 
 
 def _write_tsv(path: pathlib.Path, frame: pd.DataFrame) -> None:
@@ -159,7 +160,7 @@ def write_scenario(
     )
 
     data_rows = [
-        (species, EXTRACT, feature, molecule, 0.0, 0.0)
+        (species, EXTRACT, RUN, FILTER, feature, molecule, 0.0, 0.0)
         for species, feature, candidates, _ in FEATURES
         for molecule in candidates
     ]
@@ -168,7 +169,11 @@ def write_scenario(
         pd.DataFrame(
             data_rows,
             columns=[
-                *FEATURE_KEY,
+                "species",
+                "extract",
+                "run",
+                "filter",
+                "feature",
                 "molecule",
                 "log_correct_density",
                 "log_incorrect_density",
@@ -200,8 +205,10 @@ def _assignment_frame(*, molecule_mass: float, unknown_mass: float) -> pd.DataFr
             fraction = (
                 mass if molecule == true else (1.0 - mass if molecule == other else 0.0)
             )
-            rows.append((species, EXTRACT, feature, molecule, fraction))
-    return pd.DataFrame(rows, columns=[*FEATURE_KEY, "molecule", "fraction"])
+            rows.append((species, EXTRACT, RUN, feature, molecule, fraction))
+    return pd.DataFrame(
+        rows, columns=["species", "extract", "run", "feature", "molecule", "fraction"]
+    )
 
 
 def write_rung(

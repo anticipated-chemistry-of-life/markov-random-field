@@ -264,8 +264,10 @@ public:
 		             "MS feature back to the unknown molecule (in (0,1))\n";
 		std::cout
 		    << "--ms_data                      Mass-spec file, tab-separated, with the header "
-		       "'species extract feature molecule log_correct_density log_incorrect_density' "
-		       "(required in a build with mass spec, letter 'm')\n";
+		       "'species extract run filter feature molecule log_correct_density "
+		       "log_incorrect_density'. A run is keyed by its species and its run id. Every "
+		       "loaded run must name one filter for now (required in a build with mass spec, "
+		       "letter 'm')\n";
 		std::cout << "--ms_unknown_rate              Unknown rate rho of the mass-spec data: the "
 		             "unknown molecule's weight per structure proposed for a feature. A feature's "
 		             "unknown weight is rho times its number of proposed structures, plus tau "
@@ -277,7 +279,7 @@ public:
 		             "is not a molecule leaf. At least 0 and finite. At 0 the unknown weight is "
 		             "rho times the number of proposed structures. Required with --ms_data\n";
 		std::cout << "--write_assignment_posterior   Write <prefix>_assignment_posterior.txt "
-		             "(needs --ms_data): one row per species, extract, feature and explanation, "
+		             "(needs --ms_data): one row per species, run, feature and explanation, "
 		             "with the fraction of the counted iterations the feature spent on each of "
 		             "its candidate molecules. The fraction spent on the unknown molecule is "
 		             "divided: each outside structure gets a row with its share of the unknown "

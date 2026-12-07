@@ -3,10 +3,13 @@
 //
 // The file is tab-separated. Its header is exactly
 //
-//     species  extract  feature  molecule  log_correct_density  log_incorrect_density
+//     species  extract  run  filter  feature  molecule  log_correct_density  log_incorrect_density
 //
-// and every row names one structure proposed for one feature. A run is a (species leaf, extract)
-// pair, and every run gets the single filter. A feature is unique within its run, not across runs.
+// and every row names one structure proposed for one feature. A run is a (species leaf, run id)
+// pair. Its extract and its filter are labels that every row of the run must repeat. Two runs of
+// one extract and one filter stay two runs. A feature is unique within its run, not across runs.
+// A filter label is not empty and holds neither whitespace nor `_`. Every loaded run must name
+// one filter for now, and the loader gives each run filter 0.
 //
 // A candidate's weight is its likelihood ratio, exp(log correct density - log incorrect density).
 // A feature's unknown weight is rho n_f + tau sum LR. Here rho is the unknown rate, and n_f
@@ -75,6 +78,8 @@ struct TFeatureOutside {
 /// splits the unknown molecule's fraction by.
 struct TRunLabels {
 	std::string extract;
+	/// The run id, unique within the species.
+	std::string run;
 	/// One id per loaded feature, in the feature order of the run.
 	std::vector<std::string> feature_ids;
 	/// The outside structures of each loaded feature, in the same order as `feature_ids`.
@@ -94,11 +99,12 @@ struct TLoaded {
 /// leaf-index order. `unknown_rate` is the unknown rate rho and `outside_rate` the outside rate
 /// tau.
 ///
-/// Throws TUserError on a bad header, on a duplicate (species, extract, feature, molecule) row, on
-/// a log density that is not a finite number (a missing one included), on a likelihood ratio
-/// whose log is not finite, on a rho that is not positive and finite, on a tau that is negative or
-/// not finite, and on a molecule leaf named `UNKNOWN_MOLECULE_NAME` or
-/// `UNLISTED_MOLECULE_NAME`.
+/// Throws TUserError on a bad header, on a duplicate (species, run, feature, molecule) row, on a
+/// run whose rows disagree on the filter or the extract, on a filter label that is empty or holds
+/// whitespace or `_`, on loaded runs that name more than one filter, on a log density that is not
+/// a finite number (a missing one included), on a likelihood ratio whose log is not finite, on a
+/// rho that is not positive and finite, on a tau that is negative or not finite, and on a
+/// molecule leaf named `UNKNOWN_MOLECULE_NAME` or `UNLISTED_MOLECULE_NAME`.
 [[nodiscard]] TLoaded load(const std::string &filename,
                            const std::vector<std::string> &species_leaves,
                            const std::vector<std::string> &molecule_leaves, double unknown_rate,

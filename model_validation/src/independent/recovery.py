@@ -215,7 +215,8 @@ def runs_present(
 # The assignment posterior
 # --------------------------------------------------------------------------
 
-FEATURE_KEY = ["species", "extract", "feature"]
+FEATURE_KEY = ["species", "run", "feature"]
+"""A run is keyed by its species and its run id, and a feature id is unique within its run."""
 SUM_TOLERANCE = 1e-9
 """The C++ writes each fraction as the shortest text that reads back exactly, so a
 feature's fractions sum to 1 to rounding of the sum alone."""
@@ -226,8 +227,8 @@ class AssignmentFormatError(ValueError):
 
 
 def _feature_label(key: tuple) -> str:
-    species, extract, feature = key
-    return f"feature {feature!r} (species {species!r}, extract {extract!r})"
+    species, run, feature = key
+    return f"feature {feature!r} (species {species!r}, run {run!r})"
 
 
 def loaded_features(
@@ -331,7 +332,7 @@ def assignment_scores(
 ) -> AssignmentScore:
     """How well the assignment posterior recovers the true assignment.
 
-    Both frames are in the C++ layout (`species extract feature molecule fraction`),
+    Both frames are in the C++ layout (`species extract run feature molecule fraction`),
     the truth with fraction 1 on the true assignment. The truth need not list a row for
     every row of the posterior: one it leaves out is 0. A truth row the posterior lacks
     is an error. The mode of a tie is the first row the file lists.

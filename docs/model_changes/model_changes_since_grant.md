@@ -181,8 +181,8 @@ None of that is in the code: no ViMMS, no MEMO, no Spec2Vec. The observation is 
 | Term | Meaning |
 |---|---|
 | **Extract** | one physical sample of one species, prepared by one protocol |
-| **Run** $r$ | one LC-MS/MS acquisition of one extract, belonging to species $s(r)$ |
-| **Filter** $k(r)$ | the extraction protocol of the run. It decides which molecules can be detected. The file has no filter column yet, so every run gets one shared filter (`mass_spec_file.h`) |
+| **Run** $r$ | one SIRIUS annotation of one mzML: one LC-MS/MS acquisition of one extract under one filter, belonging to species $s(r)$ and keyed by (species, run id). Two acquisitions with the same species, extract and filter are two runs |
+| **Filter** $k(r)$ | the acquisition conditions of the run: its ionization mode, the extraction protocol of its extract and its instrument type. It decides which molecules can be detected. The file names it per run, but every loaded run must still name one filter, which every run gets (`mass_spec_file.h`) |
 | **Feature** $f$ | one signal a run detected, unique within the run |
 | **Proposed structure** $j$ | one structure listed for $f$ with its scores. Comes from the `feature-probabilities` export (`inference_lotus/ms_prep.py`) |
 | **Candidate** | a proposed structure that is a molecule leaf |
@@ -192,6 +192,8 @@ None of that is in the code: no ViMMS, no MEMO, no Spec2Vec. The observation is 
 | **Detected** $d_{rm}$ | $1$ iff some feature of run $r$ is assigned to molecule $m$ |
 
 Each proposed structure carries two densities over (CSI:FingerID score, ion mass), fitted upstream in `feature-probabilities`: $g_1$ among correct identifications and $g_0$ among incorrect ones. The model reads only their ratio, the **likelihood ratio** $\Lambda_j=g_1(x_j)/g_0(x_j)$.
+
+The mass-spec file (`--ms_data`) is tab-separated with the header `species extract run filter feature molecule log_correct_density log_incorrect_density`, one row per proposed structure. Every row of a run names the same extract and filter. A filter label is not empty and holds neither whitespace nor `_`. The assignment posterior has the header `species extract run feature molecule fraction`, one row per species, run, feature and explanation.
 
 ### 6.3 The likelihood
 
@@ -267,7 +269,7 @@ No ADR or commit records the decision to drop the ViMMS + MEMO route. What the r
 | ViMMS losses during extraction / LC / fragmentation | filter probability $\eta_{km}$ per (protocol, molecule) |
 | MEMO per-entry error $\epsilon$ | contamination $\kappa$, plus the unknown molecule absorbing unexplained features |
 | ISDB-LOTUS in-silico spectra | CSI:FingerID candidate lists, calibrated to $g_1/g_0$ upstream |
-| Sample vector $\bm\xi_i$ (species, tissue, …) | run = (species, extract). Extract is not a tree dimension |
+| Sample vector $\bm\xi_i$ (species, tissue, …) | run = (species, run id). Extract and filter are labels of the run, and neither is a tree dimension |
 
 ---
 
@@ -311,7 +313,7 @@ The grant does not mention validation. The repository now has:
 - ADR-0020 (outside structures in $W_{U,f}$) is in the loader, the assignment posterior writer and the simulator. The simulator's outside pool is exact at $\rho=\lambda/(M+P)$ and $\tau=p_o/(1-p_o)$ (`model_validation/README.md`, "Outside structures"); the rung scripts pass them, and a contrast rung passes $\tau=0$ (#120). The scenarios that are misspecified on purpose are still to come (#115).
 - $\rho$ and $\tau$ are inputs. Estimating them is deferred.
 - Outside structures are exempt from "one molecule per feature per run". This misspecification is accepted (ADR-0020).
-- Only one filter is loaded. Per-protocol $\eta_{km}$ exists in the parameter layout, but the file format cannot express it yet.
+- Only one filter is loaded. The file names a filter per run, and per-protocol $\eta_{km}$ exists in the parameter layout, but the loader stops on more than one filter among the loaded runs (#124).
 - Known weakly identified directions: $\alpha_s$ vs $\alpha_m$ vs $\omega$ (ridge), $\omega$ vs $\epsilon$ (#113), the $\gamma$ plateau (#114), and per-clique $\nu$ (SE ≈ 0.5 at 254 branches; `model.tex` §Identifiability).
 - The grant's $D>2$ (tissue, environment) is not supported. Data indexed on only some dimensions needs its own model decision (ADR-0005).
 

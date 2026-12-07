@@ -920,7 +920,7 @@ def _ms_files(out: pathlib.Path):
     return data, truth
 
 
-FEATURE = ["species", "extract", "feature"]
+FEATURE = ["species", "run", "feature"]
 
 
 def test_every_molecule_feature_lists_its_true_molecule():
@@ -947,7 +947,7 @@ def test_no_molecule_explains_two_features_of_one_run():
         _, truth = _ms_files(out)
 
     assigned = truth[(truth["fraction"] == 1) & (truth["molecule"] != mass_spec.UNLISTED)]
-    assert not assigned.duplicated(["species", "extract", "molecule"]).any()
+    assert not assigned.duplicated(["species", "run", "molecule"]).any()
 
 
 def test_each_feature_has_exactly_one_explanation_and_unknown_features_list_only_wrong_rows():
@@ -1029,15 +1029,22 @@ def test_about_half_of_all_features_are_unknown():
     assert unknown.mean() == pytest.approx(0.5, abs=0.05)
 
 
-def test_the_dense_layout_has_two_runs_per_species_leaf():
+def test_the_dense_layout_has_two_runs_per_species_leaf_each_of_one_extract_and_one_filter():
     with tempfile.TemporaryDirectory() as tmp:
         out, _, _ = _ms_scenario(tmp, "dense")
         species, _ = _indices_of(out)
         data, _ = _ms_files(out)
 
-    runs = data[["species", "extract"]].drop_duplicates()
+    assert list(data.columns) == [
+        "species", "extract", "run", "filter", "feature", "molecule",
+        "log_correct_density", "log_incorrect_density",
+    ]  # fmt: skip
+    runs = data[["species", "run"]].drop_duplicates()
     assert set(runs["species"]) == set(species.leaf_names())
     assert (runs.groupby("species").size() == 2).all()
+    per_run = data.groupby(["species", "run"])[["extract", "filter"]].nunique()
+    assert (per_run == 1).all().all()
+    assert set(data["filter"]) == {mass_spec.FILTER}
 
 
 def test_the_sparse_layout_has_eight_species_with_one_run_each():
@@ -1045,7 +1052,7 @@ def test_the_sparse_layout_has_eight_species_with_one_run_each():
         out, _, _ = _ms_scenario(tmp, "sparse")
         data, _ = _ms_files(out)
 
-    runs = data[["species", "extract"]].drop_duplicates()
+    runs = data[["species", "run"]].drop_duplicates()
     assert runs["species"].nunique() == 8
     assert (runs.groupby("species").size() == 1).all()
 
@@ -1216,18 +1223,20 @@ def test_each_incorrect_density_type_has_its_own_name_that_the_other_families_gl
 # SHA-256 of the files of a 63-node, seed 42 scenario, taken before the outside pool
 # existed. A pool of 0 is the default, and it must leave these files as they were.
 # Re-taken when N_BINS moved from 10 to 50, which redraws every branch length: the
-# code that produced them still matched the original pins at 10 bins.
+# code that produced them still matched the original pins at 10 bins. Re-taken when the
+# mass-spec files gained the `run` and `filter` columns (#125): without those two columns
+# the new files hash to the previous pins.
 PRE_OUTSIDE_POOL_HASHES = {
     "dense": {
-        mass_spec.DATA_FILE: "79ff76617989b2e09877d28c110e50f0e4cd27803d0d7734fd532586f71408ba",
-        mass_spec.ASSIGNMENT_FILE: "a45f97220b824c5d5fb3c32e06b525b6158de02c8570a0f87d2312995dea632d",
+        mass_spec.DATA_FILE: "a327db475175d2fd65041bf689d690fb1bdc66fac6633f159d7f5e9dc117d261",
+        mass_spec.ASSIGNMENT_FILE: "43c42f897a716b683a5d9e69fd80f8260c226baacb694e3466ee87394d37f197",
         scenario.SIMULATE_PARAMETERS: "2b199af6d03090a6862bd93b8e5742f7c1490defaa8dc09828a95a5ee148f127",
         "meta.json": "1055a7a7bd84ea176dbaf2c271ddd18b4a6df776449bc8ef7b29f85ab6d44742",
         "rung3_from_data_lm.sh": "32f3d8bc1d2c399af1ea3452a2c95f4c53da028f57e182cdbdb3e9b49966851e",
     },
     "sparse": {
-        mass_spec.DATA_FILE: "b9706d6bcb0df28d6a99218d308a094581f96a8a1562d8d0513cf0c74b30e7e6",
-        mass_spec.ASSIGNMENT_FILE: "4e4fbe74d3662f3455e872a967b13ed1cac6ca34c9174014c26b63a36f95bdc0",
+        mass_spec.DATA_FILE: "d488516230da1bbf6e4799671d353237e1c1201f30df347bbdc65f1411dd0218",
+        mass_spec.ASSIGNMENT_FILE: "f0034b0134fe1994e0d10e97288e534e2681b1afa87b434f9ec5926faeb406a3",
         scenario.SIMULATE_PARAMETERS: "5735f9f0d547adac545ff6c7529d72cfe872f45cac31336a60afd0b6df24a267",
         "meta.json": "3cdf2a2aa6d93bc95b0477dc3d5225ffe41ec0f58ebb453ff7f5667cb770970e",
         "rung3_from_data_lm.sh": "9cc8695300ed65078bda2d0d32fd78ceec9c8a903c26068d6ac42863cdd3b25b",
@@ -1300,7 +1309,7 @@ def test_outside_features_list_their_true_outside_molecule_and_number_twice_the_
 
     assert len(outside_features) / len(molecule_features) == pytest.approx(2.0, rel=0.1)
     # An outside molecule is detected at most once per run, like a leaf.
-    assert not outside_features.duplicated(["species", "extract", "molecule"]).any()
+    assert not outside_features.duplicated(["species", "run", "molecule"]).any()
 
 
 def _parameters_of(out: pathlib.Path) -> dict[str, float]:
@@ -1476,7 +1485,7 @@ def test_a_truth_that_ranks_below_k_is_absent_from_its_list_and_its_answer_is_un
     answers = assignment[assignment["fraction"] == 1].set_index(FEATURE)["molecule"]
     assert len(answers) == len(truth.features)
     for f in sourced:
-        key = (species.leaf_names()[f.species], f.extract, f.feature)
+        key = (species.leaf_names()[f.species], f.run, f.feature)
         listed = f.true_molecule in f.candidates
         assert answers[key] == (names[f.true_molecule] if listed else mass_spec.UNLISTED)
 

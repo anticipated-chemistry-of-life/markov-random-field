@@ -132,7 +132,8 @@ leaves the rest of a seed's scenario unchanged. The story is the model's own
 so a recovery failure points at the code and not at misspecification.
 
 - **Layouts.** `dense`: two runs per species leaf. `sparse`: eight species, chosen
-  at random, with one run each. Both use 255-node trees and one filter.
+  at random, with one run each. Each run has its own extract. Both use 255-node trees
+  and one filter, `positive`, for every run.
 - **Detection.** A present molecule is detected in a run with its filter
   probability, an absent one with κ = 0.01. Filter probabilities are drawn uniformly
   on the byte grid, `i / 255` for `i` in 0..254. Each detected molecule produces
@@ -156,8 +157,8 @@ Truth files, all under the `simulated_` prefix that picks the stattools reader:
 
 | File | Holds |
 | --- | --- |
-| `simulated_ms_data.tsv` | The data, in the loader's six columns. The only mass-spec file an inference run reads. |
-| `simulated_ms_assignment.tsv` | The true assignment, in the layout of the C++ assignment posterior: `species extract feature molecule fraction`, one row per candidate and one for `<unlisted>`, fraction 1 on the true explanation and 0 elsewhere. A feature with no molecule has its 1 on `<unlisted>`, and so does a feature whose true structure [Top-k](#top-k-scenario) left unlisted. |
+| `simulated_ms_data.tsv` | The data, in the loader's eight columns: `species extract run filter feature molecule log_correct_density log_incorrect_density`. A run is keyed by (species, run). The only mass-spec file an inference run reads. |
+| `simulated_ms_assignment.tsv` | The true assignment, in the layout of the C++ assignment posterior: `species extract run feature molecule fraction`, one row per candidate and one for `<unlisted>`, fraction 1 on the true explanation and 0 elsewhere. A feature with no molecule has its 1 on `<unlisted>`, and so does a feature whose true structure [Top-k](#top-k-scenario) left unlisted. |
 | `simulated_parameters.txt` | Also `filter_proba_<molecule leaf>` (the byte index the C++ stores; the probability is the index over 255), `contamination_proba` (κ), `ms_lambda` (λ) and `ms_unknown_rate` (ρ). With an outside pool, also `ms_outside_pool`, `ms_outside_detection` and `ms_outside_rate`, [below](#outside-structures). |
 
 The mass-spec truth is not added to `truth_<tree>.txt`, which `validate_independent.py`

@@ -31,8 +31,8 @@ void write_assignment_posterior(const std::string &filename, const TAssignmentPo
 		                           "fractions to write.");
 	}
 	const std::string unlisted(mass_spec_file::UNLISTED_MOLECULE_NAME);
-	const std::vector<std::string> header = {"species", "extract", "feature", "molecule",
-	                                         "fraction"};
+	const std::vector<std::string> header = {"species", "extract",  "run",
+	                                         "feature", "molecule", "fraction"};
 	coretools::TOutputFile file(filename, header, "\t");
 
 	for (size_t species = 0; species < runs.size(); ++species) {
@@ -46,8 +46,8 @@ void write_assignment_posterior(const std::string &filename, const TAssignmentPo
 			for (size_t f = 0; f < run.number_of_features(); ++f) {
 				const auto candidates = run.get_likelihoods_for_feature(f);
 				const auto row        = [&](const std::string &molecule, double fraction) {
-					file.writeln(species_leaves[species], label.extract, label.feature_ids[f],
-					             molecule, fraction_text(fraction));
+					file.writeln(species_leaves[species], label.extract, label.run,
+					             label.feature_ids[f], molecule, fraction_text(fraction));
 				};
 				const auto fraction_of = [&](uint32_t count) {
 					return static_cast<double>(count) / static_cast<double>(total);
