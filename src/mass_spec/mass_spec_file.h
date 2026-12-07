@@ -99,12 +99,16 @@ struct TLoaded {
 /// leaf-index order. `unknown_rate` is the unknown rate rho and `outside_rate` the outside rate
 /// tau.
 ///
-/// Throws TUserError on a bad header, on a duplicate (species, run, feature, molecule) row, on a
-/// run whose rows disagree on the filter or the extract, on a filter label that is empty or holds
-/// whitespace or `_`, on loaded runs that name more than one filter, on a log density that is not
-/// a finite number (a missing one included), on a likelihood ratio whose log is not finite, on a
-/// rho that is not positive and finite, on a tau that is negative or not finite, and on a
-/// molecule leaf named `UNKNOWN_MOLECULE_NAME` or `UNLISTED_MOLECULE_NAME`.
+/// Throws TUserError on:
+/// - a bad header;
+/// - a duplicate (species, run, feature, molecule) row;
+/// - a run whose rows disagree on the filter or the extract;
+/// - a filter label that is empty or holds whitespace or `_`;
+/// - loaded runs that name more than one filter;
+/// - a log density that is not a finite number, a missing one included;
+/// - a likelihood ratio whose log is not finite;
+/// - a rho that is not positive and finite, or a tau that is negative or not finite;
+/// - a molecule leaf named `UNKNOWN_MOLECULE_NAME` or `UNLISTED_MOLECULE_NAME`.
 [[nodiscard]] TLoaded load(const std::string &filename,
                            const std::vector<std::string> &species_leaves,
                            const std::vector<std::string> &molecule_leaves, double unknown_rate,

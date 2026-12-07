@@ -182,7 +182,7 @@ None of that is in the code: no ViMMS, no MEMO, no Spec2Vec. The observation is 
 |---|---|
 | **Extract** | one physical sample of one species, prepared by one protocol |
 | **Run** $r$ | one SIRIUS annotation of one mzML: one LC-MS/MS acquisition of one extract under one filter, belonging to species $s(r)$ and keyed by (species, run id). Two acquisitions with the same species, extract and filter are two runs |
-| **Filter** $k(r)$ | the acquisition conditions of the run: its ionization mode, the extraction protocol of its extract and its instrument type. It decides which molecules can be detected. The file names it per run, but every loaded run must still name one filter, which every run gets (`mass_spec_file.h`) |
+| **Filter** $k(r)$ | the acquisition conditions of the run: its ionization mode, the extraction protocol of its extract and its instrument type. It decides which molecules can be detected. The file names one filter per run. For now every loaded run must name the same filter, and the loader gives every run filter 0 (`mass_spec_file.h`) |
 | **Feature** $f$ | one signal a run detected, unique within the run |
 | **Proposed structure** $j$ | one structure listed for $f$ with its scores. Comes from the `feature-probabilities` export (`inference_lotus/ms_prep.py`) |
 | **Candidate** | a proposed structure that is a molecule leaf |
@@ -313,7 +313,7 @@ The grant does not mention validation. The repository now has:
 - ADR-0020 (outside structures in $W_{U,f}$) is in the loader, the assignment posterior writer and the simulator. The simulator's outside pool is exact at $\rho=\lambda/(M+P)$ and $\tau=p_o/(1-p_o)$ (`model_validation/README.md`, "Outside structures"); the rung scripts pass them, and a contrast rung passes $\tau=0$ (#120). The scenarios that are misspecified on purpose are still to come (#115).
 - $\rho$ and $\tau$ are inputs. Estimating them is deferred.
 - Outside structures are exempt from "one molecule per feature per run". This misspecification is accepted (ADR-0020).
-- Only one filter is loaded. The file names a filter per run, and per-protocol $\eta_{km}$ exists in the parameter layout, but the loader stops on more than one filter among the loaded runs (#124).
+- Only one filter is loaded. The file names a filter per run, and per-filter $\eta_{km}$ exists in the parameter layout. The loader still stops on more than one filter among the loaded runs (#124).
 - Known weakly identified directions: $\alpha_s$ vs $\alpha_m$ vs $\omega$ (ridge), $\omega$ vs $\epsilon$ (#113), the $\gamma$ plateau (#114), and per-clique $\nu$ (SE ≈ 0.5 at 254 branches; `model.tex` §Identifiability).
 - The grant's $D>2$ (tissue, environment) is not supported. Data indexed on only some dimensions needs its own model decision (ADR-0005).
 

@@ -308,8 +308,9 @@ TEST(TMassSpecFile_Tests, a_feature_with_only_skipped_candidates_is_not_loaded_a
 
 TEST(TMassSpecFile_Tests,
      two_runs_of_one_extract_and_one_filter_are_two_runs_and_a_feature_id_is_one_per_run) {
-	// Every Ilex row names the extract e1 and the filter positive: r1 and r2 are replicates. Both
-	// list f1, and both list caffeine for it. Quercus reuses the run id r1 for another extract.
+	// Every Ilex row names the extract e1 and the filter positive, so r1 and r2 differ only in
+	// their run id. Both list f1, and both list caffeine for it. Quercus reuses the run id r1 for
+	// another extract.
 	const auto loaded =
 	    load(row("Ilex", "r1", "f1", "caffeine") +
 		     full_row("Quercus", "e9", "r1", FILTER, "f1", "rutin", "-2.5", "-2.5") +
@@ -388,6 +389,8 @@ TEST(TMassSpecFile_Tests,
 		    [&] { (void)load(full_row("Ilex", EXTRACT, "r1", filter, "f1", "caffeine")); },
 		    "filter '" + filter + "'");
 		EXPECT_TRUE(mentions(message, "filter label '" + filter + "'")) << message;
+		EXPECT_TRUE(mentions(message, "Line 2")) << message;
+		EXPECT_TRUE(mentions(message, "run 'r1'")) << message;
 	}
 	const auto loaded = load(full_row("Ilex", EXTRACT, "r1", "positive-MeOH", "f1", "caffeine"));
 	EXPECT_EQ(loaded.runs_per_species.at(0).size(), 1);

@@ -39,16 +39,18 @@ const std::vector<std::string> HEADER = {"species",
                                          "log_correct_density",
                                          "log_incorrect_density"};
 
-/// A filter label is not empty, and holds neither whitespace nor `_`. The next filters name trace
-/// columns `filter_proba_<filter>_<molecule leaf>`, and a molecule leaf may hold `_`.
-void check_filter_label(std::string_view label, const std::string &filename, size_t line) {
+/// A filter label is not empty, and holds neither whitespace nor `_`. A molecule leaf may hold `_`,
+/// so `_` cannot separate a filter from a molecule leaf in a trace name.
+void check_filter_label(std::string_view label, std::string_view species, std::string_view run,
+                        const std::string &filename, size_t line) {
 	const bool bad = label.empty() || std::any_of(label.begin(), label.end(), [](char c) {
 		                 return c == '_' || std::isspace(static_cast<unsigned char>(c)) != 0;
 	                 });
 	if (bad) {
 		throw coretools::TUserError("Line ", line, " of the mass-spec file '", filename,
-		                            "' has the filter label '", label,
-		                            "'. A filter label must not be empty, and must hold neither "
+		                            "' gives run '", run, "' of species '", species,
+		                            "' the filter label '", label,
+		                            "'. A filter label must not be empty. It must hold neither "
 		                            "whitespace nor '_'.");
 	}
 }
@@ -242,10 +244,12 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 
 	coretools::TInputFile file(filename, coretools::FileType::Header, "\t");
 	if (file.header() != HEADER) {
+		std::string expected = HEADER.front();
+		for (auto column = HEADER.begin() + 1; column != HEADER.end(); ++column) {
+			expected.append(" ").append(*column);
+		}
 		throw coretools::TUserError("The mass-spec file '", filename,
-		                            "' must have the tab-separated header 'species extract run "
-		                            "filter feature molecule log_correct_density "
-		                            "log_incorrect_density'.");
+		                            "' must have the tab-separated header '", expected, "'.");
 	}
 
 	// keyed by the species name, a tab and the run id
@@ -255,7 +259,7 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 	std::unordered_set<std::string> skipped_species;
 	std::unordered_set<std::string> skipped_molecules;
 	for (; !file.empty(); file.popFront()) {
-		// curLine counts the rows from 0, and the header is line 1 of the file
+		// curLine counts the rows from 0. The header is line 1 of the file.
 		const size_t line                   = file.curLine() + 2;
 		const std::string_view species_name = file.get(SPECIES);
 		const std::string_view extract      = file.get(EXTRACT);
@@ -274,7 +278,7 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 			                            "' has a likelihood ratio that is not a finite "
 			                            "number on the log scale.");
 		}
-		check_filter_label(filter, filename, line);
+		check_filter_label(filter, species_name, run_id, filename, line);
 
 		std::string run_key(species_name);
 		run_key.push_back('\t');
