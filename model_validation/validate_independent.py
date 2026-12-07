@@ -28,8 +28,8 @@ On the LOTUS+MS scenarios it also scores the mass-spec half of the model:
 - **assignment**: accuracy of the assignment posterior mode, the mean posterior on the
   true assignment, and the mean unknown posterior for unknown features and for
   features of a detected molecule. The posterior's format is checked first.
-- **filter probabilities**: 90% credible-interval coverage, stratified by the number
-  of runs the molecule is present in.
+- **filter probabilities**: 90% credible-interval coverage, stratified by filter and by
+  the number of runs of that filter the molecule is present in.
 - **kappa**: coverage.
 
 `--gates` exits 1 unless a coverage lies outside its band. Alpha is gated at every
@@ -231,7 +231,7 @@ def _assignment_scores(
 
 
 def _mass_spec_scores(
-    base: pathlib.Path, rung_dir: pathlib.Path, meta: dict, trace: pd.DataFrame
+    base: pathlib.Path, rung_dir: pathlib.Path, trace: pd.DataFrame
 ) -> dict:
     """Field, filter-probability and kappa recovery on a LOTUS+MS scenario."""
     truth_y = pd.read_csv(base / "simulated_Y.txt", sep="\t")
@@ -241,18 +241,21 @@ def _mass_spec_scores(
     posterior = pd.read_csv(posterior_path, sep="\t")
     lotus = pd.read_csv(base / "simulated_lotus.tsv", sep="\t")
 
-    data = pd.read_csv(base / mass_spec.DATA_FILE, sep="\t", usecols=["species"])
-    species_with_runs = set(data["species"].astype(str))
-    runs_per_species = meta["mass_spec"]["n_runs"] // len(species_with_runs)
+    data = pd.read_csv(
+        base / mass_spec.DATA_FILE, sep="\t", usecols=["species", "run", "filter"], dtype=str
+    )
+    species_with_runs = set(data["species"])
+    runs = data.drop_duplicates(["species", "run"])
 
     parameters = pd.read_csv(base / "simulated_parameters.txt", sep="\t")
     parameters = dict(zip(parameters["name"].astype(str), parameters["value"]))
-    # every run of these scenarios has the filter `mass_spec.FILTER`
-    prefix = mass_spec.filter_parameter_name(mass_spec.FILTER, "")
-    filters = [
-        n for n in parameters if n.startswith(prefix) and n in trace.columns
-    ]
-    molecules = [n[len(prefix) :] for n in filters]
+    named = {
+        name: key
+        for name in parameters
+        if (key := mass_spec.split_filter_parameter_name(name)) is not None
+    }
+    filters = [name for name in named if name in trace.columns]
+    keys = [named[name] for name in filters]
 
     field = recovery.field_scores(truth_y, posterior, species_with_runs)
     false_presence = recovery.false_presence(
@@ -261,7 +264,8 @@ def _mass_spec_scores(
     filter_rows = recovery.coverage_by_runs(
         trace[filters].to_numpy(),
         np.array([float(parameters[n]) for n in filters]),
-        recovery.runs_present(truth_y, species_with_runs, runs_per_species, molecules),
+        np.array([filter_label for filter_label, _ in keys]),
+        recovery.runs_present(truth_y, runs, keys),
     )
 
     kappa_name = mass_spec.CONTAMINATION_PARAMETER
@@ -284,7 +288,7 @@ def _mass_spec_scores(
         )
 
     assignment = _assignment_scores(
-        base, rung_dir, {n[len(prefix) :] for n in parameters if n.startswith(prefix)}
+        base, rung_dir, {leaf for _, leaf in named.values()}
     )
 
     return {
@@ -332,11 +336,12 @@ def _report_mass_spec(scores: dict) -> None:
         f"   (n={assignment['n_molecule_features']})"
     )
 
-    click.echo("  filter probabilities, 90% interval coverage by runs present:")
+    click.echo("  filter probabilities, 90% interval coverage by filter and runs present:")
     for row in scores["filter_probabilities"]["strata"]:
         low, high = recovery.coverage_band(row["n"])
         click.echo(
-            f"    runs {row['label']:<5} {'PASS' if row['passes'] else 'FAIL'}  "
+            f"    {row['filter']:<10} runs {row['label']:<5} "
+            f"{'PASS' if row['passes'] else 'FAIL'}  "
             f"coverage {row['coverage']:6.1%}  band [{low:.1%}, {high:.1%}]  "
             f"(n={row['n']})"
         )
@@ -473,7 +478,7 @@ def score(base: pathlib.Path, rung: str) -> dict:
         }
 
     if "mass_spec" in meta:
-        summary["mass_spec"] = _mass_spec_scores(base, rung_dir, meta, trace)
+        summary["mass_spec"] = _mass_spec_scores(base, rung_dir, trace)
     return summary
 
 

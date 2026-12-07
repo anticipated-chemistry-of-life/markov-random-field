@@ -38,11 +38,31 @@ def test_filter_coverage_is_stratified_by_the_runs_a_molecule_is_present_in():
     draws = np.tile(np.arange(100.0)[:, None], (1, 4))
     truth = np.array([50.0, 40.0, 60.0, 0.0])
     runs = np.array([0, 1, 1, 3])
-    rows = {r.label: r for r in recovery.coverage_by_runs(draws, truth, runs)}
+    filters = np.array(["positive"] * 4)
+    rows = {r.label: r for r in recovery.coverage_by_runs(draws, truth, filters, runs)}
     assert rows["0"].n == 1 and rows["0"].coverage == 1.0
     assert rows["1"].n == 2 and rows["1"].coverage == 1.0
     assert rows["3-9"].n == 1 and rows["3-9"].coverage == 0.0
     assert "2" not in rows  # empty strata are not reported
+
+
+def test_a_bias_in_one_filter_shows_in_that_filter_s_strata_only():
+    # Two filters, 20 molecules each, every molecule present in 1 run of its filter.
+    # Every negative truth sits below the draws, every positive truth inside them.
+    n = 20
+    draws = np.tile(np.arange(100.0)[:, None], (1, 2 * n))
+    truth = np.concatenate([np.full(n, 0.0), np.full(n, 50.0)])
+    filters = np.array(["negative"] * n + ["positive"] * n)
+    runs = np.ones(2 * n, dtype=int)
+    rows = recovery.coverage_by_runs(draws, truth, filters, runs)
+    by_stratum = {(r.filter, r.label): r for r in rows}
+    assert set(by_stratum) == {("negative", "1"), ("positive", "1")}
+    assert by_stratum["negative", "1"].coverage == 0.0
+    assert not by_stratum["negative", "1"].passes
+    assert by_stratum["positive", "1"].coverage == 1.0
+    # 20 of 20 lies inside the band of Binomial(20, 0.9), which reaches 20.
+    assert by_stratum["positive", "1"].passes
+    assert by_stratum["positive", "1"].n == n
 
 
 def test_auc_matches_the_textbook_example():
@@ -103,13 +123,17 @@ def test_field_scores_split_species_with_runs_from_species_without():
     assert scores["without_runs"].reliability[0].n == 1
 
 
-def test_a_molecule_is_present_in_every_run_of_every_species_that_carries_it():
-    # Species a carries x and has 2 runs; species b carries x too but has no runs.
+def test_a_molecule_is_present_in_every_run_of_its_filter_whose_species_carries_it():
+    # a carries x and has a negative and two positive runs; b carries x and has no run;
+    # nobody carries y.
     truth, _ = _field_frames()
-    runs = recovery.runs_present(
-        truth, species_with_runs={"a"}, runs_per_species=2, molecules=["x", "y"]
+    runs = pd.DataFrame(
+        {"species": ["a", "a", "a"], "filter": ["negative", "positive", "positive"]}
     )
-    assert runs.tolist() == [2, 0]
+    present = recovery.runs_present(
+        truth, runs, [("negative", "x"), ("positive", "x"), ("positive", "y")]
+    )
+    assert present.tolist() == [1, 2, 0]
 
 
 # --------------------------------------------------------------------------

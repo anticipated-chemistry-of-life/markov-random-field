@@ -77,7 +77,7 @@ SCORES = {
 }
 """Each score of the difference report by label, with its path in a validator summary.
 
-The filter-probability coverages follow, one per stratum of runs present."""
+The filter-probability coverages follow, one per filter and stratum of runs present."""
 
 
 def coverage_scores(summaries: list[dict]) -> dict:
@@ -158,20 +158,26 @@ def _number_at(summary: dict, path: tuple[str, ...]) -> float:
     return float(entry)
 
 
-def _stratum_coverage(summary: dict, stratum: str) -> float:
+def _stratum_coverages(summary: dict) -> dict[str, float]:
+    """The filter-probability coverage of every stratum of runs present, for each filter
+    the summary has rows for. A stratum the summary lacks is NaN."""
     rows = _entry_at(summary, ("mass_spec", "filter_probabilities", "strata"))
     if not isinstance(rows, list):
-        return math.nan
-    return next((row["coverage"] for row in rows if row["label"] == stratum), math.nan)
+        return {}
+    coverage = {(row["filter"], row["label"]): row["coverage"] for row in rows}
+    return {
+        f"filter probability coverage, {filter_label}, runs {stratum}": coverage.get(
+            (filter_label, stratum), math.nan
+        )
+        for filter_label in sorted({row["filter"] for row in rows})
+        for stratum, _, _ in recovery.RUN_STRATA
+    }
 
 
 def scenario_scores(summary: dict) -> dict[str, float]:
     """One scenario's scores by label, in the order of the report. A score it lacks is NaN."""
     scores = {label: _number_at(summary, path) for label, path in SCORES.items()}
-    for stratum, _, _ in recovery.RUN_STRATA:
-        scores[f"filter probability coverage, runs {stratum}"] = _stratum_coverage(
-            summary, stratum
-        )
+    scores.update(_stratum_coverages(summary))
     return scores
 
 
@@ -185,9 +191,14 @@ def difference_scores(scenarios: list[dict], baselines: list[dict]) -> dict[str,
     scenario_values = [scenario_scores(summary) for summary in scenarios]
     baseline_values = [scenario_scores(summary) for summary in baselines]
     rows = {}
-    for label in scenario_values[0]:
+    # A filter's coverage labels come from the summaries that have rows for it.
+    labels = dict.fromkeys(label for values in scenario_values for label in values)
+    for label in labels:
         pairs = np.array(
-            [(a[label], b[label]) for a, b in zip(scenario_values, baseline_values)]
+            [
+                (a.get(label, math.nan), b.get(label, math.nan))
+                for a, b in zip(scenario_values, baseline_values)
+            ]
         )
         pairs = pairs[~np.isnan(pairs).any(axis=1)]
         if not len(pairs):

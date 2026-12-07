@@ -196,8 +196,8 @@ def test_the_difference_report_has_a_row_for_each_score_it_compares(tmp_path):
             "molecules alpha coverage": 0.3333,
             "molecules log nu coverage": 1.0,
             "kappa coverage": 0.0,
-            "filter probability coverage, runs 0": 0.5,
-            "filter probability coverage, runs 1": 1.0,
+            "filter probability coverage, positive, runs 0": 0.5,
+            "filter probability coverage, positive, runs 1": 1.0,
         },
         abs=5e-5,
     )

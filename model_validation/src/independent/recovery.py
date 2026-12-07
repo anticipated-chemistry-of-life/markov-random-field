@@ -45,7 +45,9 @@ def is_covered(draws: np.ndarray, truth: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class CoverageRow:
+    filter: str
     label: str
+    """The stratum of runs present, one of `RUN_STRATA`'s labels."""
     n: int
     coverage: float
     passes: bool
@@ -56,19 +58,28 @@ RUN_STRATA = (("0", 0, 0), ("1", 1, 1), ("2", 2, 2), ("3-9", 3, 9), ("10+", 10, 
 
 
 def coverage_by_runs(
-    draws: np.ndarray, truth: np.ndarray, runs_present: np.ndarray
+    draws: np.ndarray, truth: np.ndarray, filters: np.ndarray, runs_present: np.ndarray
 ) -> list[CoverageRow]:
-    """Coverage per stratum of `runs_present`, the number of runs a molecule is present in."""
+    """Coverage per filter and per stratum of `runs_present`, the number of runs of the
+    filter that a molecule is present in. `filters` is the filter label of each column.
+
+    Rows come filter by filter, in sorted order of label, and each passes on its own, so a
+    bias in one filter shows in that filter's strata only.
+    """
     covered = is_covered(draws, truth)
     rows = []
-    for label, low, high in RUN_STRATA:
-        mask = runs_present >= low
-        if high is not None:
-            mask &= runs_present <= high
-        n = int(mask.sum())
-        if n:
-            coverage = float(covered[mask].mean())
-            rows.append(CoverageRow(label, n, coverage, coverage_passes(coverage, n)))
+    for filter_label in sorted(set(filters)):
+        of_filter = filters == filter_label
+        for label, low, high in RUN_STRATA:
+            mask = of_filter & (runs_present >= low)
+            if high is not None:
+                mask &= runs_present <= high
+            n = int(mask.sum())
+            if n:
+                coverage = float(covered[mask].mean())
+                rows.append(
+                    CoverageRow(filter_label, label, n, coverage, coverage_passes(coverage, n))
+                )
     return rows
 
 
@@ -198,17 +209,23 @@ def false_presence(
 
 
 def runs_present(
-    truth: pd.DataFrame,
-    species_with_runs: set[str],
-    runs_per_species: int,
-    molecules: list[str],
+    truth: pd.DataFrame, runs: pd.DataFrame, parameters: list[tuple[str, str]]
 ) -> np.ndarray:
-    """For each of `molecules`, the number of runs whose species truly carries it."""
-    carried = truth[(truth["Y_state"] == 1) & truth["species"].isin(species_with_runs)]
-    species_count = carried.groupby("molecules").size()
-    return (
-        species_count.reindex(molecules, fill_value=0).to_numpy() * runs_per_species
+    """For each (filter, molecule) of `parameters`, the number of runs of that filter whose
+    species truly carries the molecule.
+
+    `truth` lists every cell with its `Y_state`; `runs` has one row per run, with its
+    `species` and `filter`.
+    """
+    carried = truth.loc[truth["Y_state"] == 1, ["species", "molecules"]].astype(str)
+    counts = (
+        runs[["species", "filter"]]
+        .astype(str)
+        .merge(carried, on="species")
+        .groupby(["filter", "molecules"])
+        .size()
     )
+    return counts.reindex(pd.MultiIndex.from_tuples(parameters), fill_value=0).to_numpy()
 
 
 # --------------------------------------------------------------------------

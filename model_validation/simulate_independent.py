@@ -92,8 +92,9 @@ from src.independent.scenario import (
     type=click.Choice(sorted(LAYOUTS)),
     default=None,
     help="Add simulated mass-spec data (LOTUS+MS) in this layout: dense is two runs "
-    "per species leaf, sparse is eight species with one run each. The rungs then "
-    "run on the 'lm' build.",
+    "per species leaf, sparse is eight species with one run each, two_filter is one "
+    "negative and one positive run per species leaf, each filter with its own filter "
+    "probabilities. The rungs then run on the 'lm' build.",
 )
 @click.option(
     "--outside_pool",

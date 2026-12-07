@@ -1059,6 +1059,70 @@ def test_the_sparse_layout_has_eight_species_with_one_run_each():
     assert (runs.groupby("species").size() == 1).all()
 
 
+def test_the_two_filter_layout_gives_every_species_leaf_one_run_per_filter():
+    with tempfile.TemporaryDirectory() as tmp:
+        out, _, meta = _ms_scenario(tmp, "two_filter")
+        species, _ = _indices_of(out)
+        data, _ = _ms_files(out)
+
+    runs = data[["species", "extract", "run", "filter"]].drop_duplicates()
+    assert set(runs["species"]) == set(species.leaf_names())
+    per_species = runs.groupby("species")["filter"]
+    assert (per_species.size() == 2).all()
+    assert set(per_species.apply(lambda f: tuple(sorted(f)))) == {("negative", "positive")}
+    # The two acquisitions of a species are two runs of its one extract.
+    assert (runs.groupby("species")["extract"].nunique() == 1).all()
+    assert meta["mass_spec"]["n_runs"] == 2 * species.n_leaves
+
+
+def test_the_two_filter_layout_draws_a_filter_probability_per_filter_and_molecule_leaf():
+    """lambda is recomputed from the written field and both filters' probabilities: a run
+    detects with its own filter's."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out, _, _ = _ms_scenario(tmp, "two_filter")
+        _, molecules = _indices_of(out)
+        field = io.read_field(out / "simulated_Y.txt", molecules.n_leaves)
+        values = pd.read_csv(out / scenario.SIMULATE_PARAMETERS, sep="\t")
+        values = dict(zip(values["name"].astype(str), values["value"].astype(float)))
+
+    names = [n for n in values if n.startswith(f"{mass_spec.FILTER_PARAMETER}_")]
+    leaves = molecules.leaf_names()
+    assert names == [
+        f"filter_proba_{f}_{leaf}" for f in ("negative", "positive") for leaf in leaves
+    ]
+    index = np.array(
+        [[values[f"filter_proba_{f}_{n}"] for n in leaves] for f in ("negative", "positive")]
+    )
+    assert ((index >= 0) & (index <= 254) & (index == index.astype(int))).all()
+    assert (index[0] != index[1]).any()
+
+    kappa = values["contamination_proba"]
+    per_filter = [np.where(field, row / 255.0, kappa).sum(axis=1).mean() for row in index]
+    assert values["ms_lambda"] == pytest.approx(np.mean(per_filter))
+
+
+def test_the_two_filter_scenario_has_its_own_name_that_the_dense_glob_misses():
+    import fnmatch
+
+    from click.testing import CliRunner
+
+    from simulate_independent import main
+
+    args = ["--number_of_species", "63", "--number_of_molecules", "63"]
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        results = [
+            runner.invoke(main, [*args, "--mass_spec", "dense"]),
+            runner.invoke(main, [*args, "--mass_spec", "two_filter"]),
+        ]
+        names = sorted(p.name for p in pathlib.Path(".").iterdir())
+
+    assert all(r.exit_code == 0 for r in results), [r.output for r in results]
+    base = "independent_y_s63_m63_seed42_ms"
+    assert names == [f"{base}_dense", f"{base}_two_filter"]
+    assert not fnmatch.fnmatch(f"{base}_two_filter", "independent_y_s63_m63_seed*_ms_dense")
+
+
 def test_the_ms_rungs_hand_the_binary_the_data_and_the_true_rate_and_nothing_else_of_the_truth():
     with tempfile.TemporaryDirectory() as tmp:
         out, _, meta = _ms_scenario(tmp)

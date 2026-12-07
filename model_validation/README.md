@@ -123,6 +123,7 @@ says so at more length.
 ```bash
 uv run python simulate_independent.py --mass_spec dense     # independent_y_s255_m255_seed42_ms_dense
 uv run python simulate_independent.py --mass_spec sparse    # independent_y_s255_m255_seed42_ms_sparse
+uv run python simulate_independent.py --mass_spec two_filter  # independent_y_s255_m255_seed42_ms_two_filter
 ```
 
 Each is the scenario above plus simulated mass-spec data, drawn by
@@ -132,12 +133,13 @@ leaves the rest of a seed's scenario unchanged. The story is the model's own
 so a recovery failure points at the code and not at misspecification.
 
 - **Layouts.** `dense`: two runs per species leaf. `sparse`: eight species, chosen
-  at random, with one run each. Each run has its own extract. Both use 255-node trees
-  and one filter, `positive`, for every run.
-- **Detection.** A present molecule is detected in a run with its filter
-  probability, an absent one with κ = 0.01. Filter probabilities are drawn uniformly
-  on the byte grid, `i / 255` for `i` in 0..254. Each detected molecule produces
-  exactly one feature.
+  at random, with one run each. Each run of these two has its own extract, and every
+  run has the one filter `positive`. `two_filter`: [below](#two-filters). All use
+  255-node trees.
+- **Detection.** A present molecule is detected in a run with the filter probability
+  of the run's filter, an absent one with κ = 0.01. Filter probabilities are drawn
+  uniformly on the byte grid, `i / 255` for `i` in 0..254, independently per
+  (filter, molecule leaf). Each detected molecule produces exactly one feature.
 - **Unknown features.** Each run also gets Poisson(λ) unknown features. λ is the
   expected number of molecule features per run under the true Y, filter
   probabilities and κ, so about half of all features are unknown (without an
@@ -171,6 +173,30 @@ passes `--ms_data`, `--ms_unknown_rate` and `--ms_outside_rate` at their true va
 filter probabilities and κ are pinned in none of them, and ρ and τ are the only
 mass-spec truth a run is told. `validate_independent.py` still scores alpha, log nu
 and the branch lengths on them.
+
+#### Two filters
+
+```bash
+uv run python simulate_independent.py --mass_spec two_filter   # ..._ms_two_filter
+```
+
+The multi-filter path end to end, against a known truth. The layout is `dense` with its two
+runs per species leaf split by filter:
+
+- **Runs.** Every species leaf has one run under `negative` (`run_1`) and one under
+  `positive` (`run_2`). The two are acquisitions of the species' one extract,
+  `extract_1`, so two runs of one extract stay two runs.
+- **Truth.** A filter probability per (filter, molecule leaf), each drawn on the byte grid
+  on its own. `simulated_parameters.txt` names them `filter_proba_negative_<leaf>` and
+  `filter_proba_positive_<leaf>`, as the trace does. A run detects a present molecule with
+  its own filter's probability. λ is the mean over runs, so over both filters, of the
+  expected molecule features per run.
+- **Name.** The glob of the dense family, `..._ms_dense`, does not match
+  `..._ms_two_filter`.
+
+The rungs are the LOTUS+MS ones. The validator scores each filter's probabilities on their
+own: the [mass-spec scores](#mass-spec-scores) stratify the coverage by filter before the
+runs present.
 
 #### Outside structures
 
@@ -351,15 +377,19 @@ scored by `src/independent/recovery.py` from `simulated_Y.txt`, `simulated_lotus
   structures and `<unlisted>`, nothing else is, every fraction lies in [0, 1] and each
   feature sums to 1. A malformed or incomplete file fails the validation with a
   message naming the feature.
-- **Filter probabilities.** 90% credible-interval coverage over the molecule leaves,
-  stratified by the number of runs the molecule is present in (the runs of the species
-  whose true Y carries it): `0`, `1`, `2`, `3-9`, `10+`; empty strata are skipped.
+- **Filter probabilities.** 90% credible-interval coverage over the (filter, molecule
+  leaf) pairs, stratified by filter and, within it, by the number of runs of that filter
+  the molecule is present in (the runs of the filter in species whose true Y carries
+  it): `0`, `1`, `2`, `3-9`, `10+`; empty strata are skipped. The validator reads each
+  run's filter from `simulated_ms_data.tsv`, and the filter and molecule leaf from the
+  parameter name, `filter_proba_<filter>_<molecule leaf>`: a filter label holds no `_`.
+  A bias in one filter shows in that filter's strata only.
 - **κ.** Whether its 90% interval holds the truth.
-- **Pass rule.** A filter-probability stratum passes when its coverage lies inside the
-  95% binomial band around 0.9, the central 95% of Binomial(n, 0.9) over n. The band
-  is two-sided, so over-wide intervals fail as well as over-confident ones. κ is a
-  single interval, and the band at n = 1 is [0, 1], which a miss would also pass; κ
-  therefore passes when its interval holds the truth.
+- **Pass rule.** A filter-probability stratum, one filter's one range of runs present,
+  passes when its coverage lies inside the 95% binomial band around 0.9, the central
+  95% of Binomial(n, 0.9) over n. The band is two-sided, so over-wide intervals fail as
+  well as over-confident ones. κ is a single interval, and the band at n = 1 is [0, 1],
+  which a miss would also pass; κ therefore passes when its interval holds the truth.
 
 Pass and fail are printed and written to `validation_summary.json` under `mass_spec`;
 they do not set the exit code. Scenarios without mass spec are scored exactly as before.
@@ -395,7 +425,8 @@ uv run python validate_replicates.py rung2_pin_field \
   the mean unknown posterior on unknown features), field false presence, the AUC of the field
   for species with runs and for species without, the alpha and log nu coverage of each tree,
   the kappa coverage (1 when its 90% interval holds the truth, so its mean is the share of
-  seeds that do), and the filter-probability coverage in each stratum of runs present.
+  seeds that do), and the filter-probability coverage in each stratum of runs present of
+  each filter, labelled `filter probability coverage, <filter>, runs <stratum>`.
 - A score that no seed has in both families gets no row. A seed that lacks a score in either
   family drops out of both means of that score, so the two means average the same seeds.
   The `seeds` column counts the seeds that remain.

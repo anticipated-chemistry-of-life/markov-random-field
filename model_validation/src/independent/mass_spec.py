@@ -3,8 +3,8 @@
 The generative story follows the C++ model's detection table and ADR-0018, and
 shares no code with the C++:
 
-* a present molecule is detected in a run with its filter probability, an absent
-  one with the contamination probability kappa;
+* a present molecule is detected in a run with the filter probability of the run's
+  filter, an absent one with the contamination probability kappa;
 * each detected molecule produces exactly one feature;
 * each run also gets Poisson(lambda) *unknown* features, lambda being the expected
   number of molecule features per run under the true field, filter probabilities
@@ -65,8 +65,8 @@ N_FILTER_LEVELS = 255
 """Filter probabilities live on the byte grid `i / 255`, `i` in `0..254`: the C++
 caps the index at 254 (`MAX_FILTER_PROBABILITY_INDEX`), so exactly 1 is not a level."""
 FILTER = "positive"
-"""The filter label of every run. The trace names its filter probabilities
-`filter_proba_<filter>_<molecule leaf>`."""
+"""The filter label of every run of a single-filter layout. The trace names its filter
+probabilities `filter_proba_<filter>_<molecule leaf>`."""
 
 
 @dataclass(frozen=True)
@@ -232,6 +232,17 @@ def filter_parameter_name(filter_label: str, leaf: str) -> str:
     return f"{FILTER_PARAMETER}_{filter_label}_{leaf}"
 
 
+def split_filter_parameter_name(name: str) -> tuple[str, str] | None:
+    """The (filter label, molecule leaf) a filter-probability trace name names, or `None`
+    for any other name. A filter label has no `_`, so the first `_` after the parameter's
+    own name ends it; a molecule leaf may hold `_`."""
+    prefix = f"{FILTER_PARAMETER}_"
+    if not name.startswith(prefix):
+        return None
+    filter_label, _, leaf = name[len(prefix) :].partition("_")
+    return filter_label, leaf
+
+
 CONTAMINATION_PARAMETER = "contamination_proba"
 LAMBDA_PARAMETER = "ms_lambda"
 UNKNOWN_RATE_PARAMETER = "ms_unknown_rate"
@@ -242,17 +253,30 @@ OUTSIDE_RATE_PARAMETER = "ms_outside_rate"
 
 @dataclass(frozen=True)
 class Layout:
-    """How many runs there are, and for which species."""
+    """How many runs there are, for which species, and under which filters."""
 
     name: str
-    runs_per_species: int
+    runs_per_filter: int
+    """The runs of each species with runs, under each filter."""
     n_species_with_runs: int | None
     """`None`: every species leaf has runs."""
+    filters: tuple[str, ...] = (FILTER,)
+    """The filter labels, in sorted order, as the C++ numbers them."""
+
+    @property
+    def runs_per_species(self) -> int:
+        return self.runs_per_filter * len(self.filters)
 
 
 LAYOUTS = {
-    "dense": Layout("dense", runs_per_species=2, n_species_with_runs=None),
-    "sparse": Layout("sparse", runs_per_species=1, n_species_with_runs=8),
+    "dense": Layout("dense", runs_per_filter=2, n_species_with_runs=None),
+    "sparse": Layout("sparse", runs_per_filter=1, n_species_with_runs=8),
+    "two_filter": Layout(
+        "two_filter",
+        runs_per_filter=1,
+        n_species_with_runs=None,
+        filters=("negative", "positive"),
+    ),
 }
 
 
@@ -262,7 +286,10 @@ class Feature:
     """Species leaf number."""
     extract: str
     run: str
-    """The run id, unique within the species. Each run has its own extract."""
+    """The run id, unique within the species. A species' runs of one filter each have their
+    own extract, and its runs of different filters share them: the k-th run of every filter
+    is an acquisition of the k-th extract."""
+    filter: str
     feature: str
     candidates: np.ndarray
     """Structure numbers of the proposed structures: molecule leaves, then outside molecules.
@@ -294,6 +321,7 @@ class MassSpecTruth:
     layout: Layout
     options: MassSpecOptions
     filter_indices: np.ndarray
+    """`[filter, molecule leaf]`, filters in the order of `layout.filters`."""
     contamination: float
     expected_features_per_run: float
     unknown_rate: float
@@ -314,7 +342,7 @@ class MassSpecTruth:
     @property
     def n_outside_features(self) -> int:
         """The features whose true structure is an outside molecule."""
-        n_leaves = len(self.filter_indices)
+        n_leaves = self.filter_indices.shape[1]
         return sum(
             f.true_molecule is not None and f.true_molecule >= n_leaves
             for f in self.features
@@ -345,7 +373,8 @@ def simulate(
     contamination: float = CONTAMINATION,
     calibration_rng: np.random.Generator | None = None,
 ) -> MassSpecTruth:
-    """Draw the filter probabilities, then every run's features, under `field`.
+    """Draw the filter probabilities of every filter, then every run's features, under
+    `field`.
 
     `field` is `[species_leaf, molecule_leaf]`. Under Top-k the calibration set draws from
     `calibration_rng`, its own stream, so that it leaves every draw from `rng` as it is.
@@ -377,13 +406,15 @@ def simulate(
             rng.choice(n_species, layout.n_species_with_runs, replace=False)
         )
 
-    filter_indices = rng.integers(0, N_FILTER_LEVELS, size=n_molecules)
+    filters = layout.filters
+    filter_indices = rng.integers(0, N_FILTER_LEVELS, size=(len(filters), n_molecules))
+    # [filter, species with runs, molecule leaf]
     p_detect = np.where(
-        field[species_with_runs], filter_indices / 255.0, contamination
+        field[species_with_runs], filter_indices[:, None, :] / 255.0, contamination
     )
-    # Every species has the same number of runs, so the mean over species is the
-    # mean over runs.
-    expected = float(p_detect.sum(axis=1).mean())
+    # Every species has the same runs under every filter, so the mean over filters and
+    # species is the mean over runs.
+    expected = float(p_detect.sum(axis=2).mean())
     if expected <= 0.0:
         raise ValueError("No molecule can be detected, so there is nothing to simulate.")
 
@@ -407,23 +438,26 @@ def simulate(
 
     features: list[Feature] = []
     for row, species in enumerate(species_with_runs):
-        for run in range(layout.runs_per_species):
-            detected = np.flatnonzero(rng.random(n_molecules) < p_detect[row])
-            parts = [detected]
-            if options.outside_pool > 0:
-                parts.append(
-                    n_molecules
-                    + np.flatnonzero(rng.random(options.outside_pool) < outside_detection)
-                )
-            parts.append(np.full(rng.poisson(expected), -1))
-            sources = np.concatenate(parts).astype(int)
-            for number, source in enumerate(rng.permutation(sources)):
-                features.append(
-                    _draw_feature(
-                        rng, options, densities, int(species), f"extract_{run + 1}",
-                        f"run_{run + 1}", f"feature_{number}", int(source), n_structures,
+        for f, filter_label in enumerate(filters):
+            for repeat in range(layout.runs_per_filter):
+                run = f * layout.runs_per_filter + repeat
+                detected = np.flatnonzero(rng.random(n_molecules) < p_detect[f, row])
+                parts = [detected]
+                if options.outside_pool > 0:
+                    parts.append(
+                        n_molecules
+                        + np.flatnonzero(rng.random(options.outside_pool) < outside_detection)
                     )
-                )
+                parts.append(np.full(rng.poisson(expected), -1))
+                sources = np.concatenate(parts).astype(int)
+                for number, source in enumerate(rng.permutation(sources)):
+                    features.append(
+                        _draw_feature(
+                            rng, options, densities, int(species), f"extract_{repeat + 1}",
+                            f"run_{run + 1}", filter_label, f"feature_{number}",
+                            int(source), n_structures,
+                        )
+                    )
     return MassSpecTruth(
         layout=layout,
         options=options,
@@ -517,6 +551,7 @@ def _draw_feature(
     species: int,
     extract: str,
     run: str,
+    filter_label: str,
     feature: str,
     source: int,
     n_structures: int,
@@ -536,6 +571,7 @@ def _draw_feature(
         species=species,
         extract=extract,
         run=run,
+        filter=filter_label,
         feature=feature,
         candidates=candidates,
         scores=x,
@@ -563,7 +599,7 @@ def write_data(
     species: TreeIndex,
     molecules: TreeIndex,
 ) -> None:
-    """The loader's eight columns. Every run has the filter `FILTER`."""
+    """The loader's eight columns, each run under its own filter."""
     species_names = species.leaf_names()
     molecule_names = structure_names(molecules, truth.options.outside_pool)
     frames = [
@@ -572,7 +608,7 @@ def write_data(
                 "species": species_names[f.species],
                 "extract": f.extract,
                 "run": f.run,
-                "filter": FILTER,
+                "filter": f.filter,
                 "feature": f.feature,
                 "molecule": molecule_names[f.candidates],
                 "log_correct_density": f.log_correct,
@@ -631,13 +667,15 @@ def truth_values(truth: MassSpecTruth, molecules: TreeIndex) -> dict[str, object
     """The true parameters, for `simulated_parameters.txt`.
 
     `filter_proba_<filter>_<leaf>` and `contamination_proba` are the names the C++
-    trace gives its parameters. `ms_unknown_rate` is the name of the C++ option rho is
-    passed by, and `ms_lambda` has no C++ counterpart. A filter probability is the
-    byte index the C++ stores; the probability is the index over 255.
+    trace gives its parameters, filter-major as the C++ lays them out. `ms_unknown_rate`
+    is the name of the C++ option rho is passed by, and `ms_lambda` has no C++
+    counterpart. A filter probability is the byte index the C++ stores; the probability
+    is the index over 255.
     """
     values: dict[str, object] = {
-        filter_parameter_name(FILTER, name): int(index)
-        for name, index in zip(molecules.leaf_names(), truth.filter_indices)
+        filter_parameter_name(filter_label, name): int(index)
+        for filter_label, indices in zip(truth.layout.filters, truth.filter_indices)
+        for name, index in zip(molecules.leaf_names(), indices)
     }
     values[CONTAMINATION_PARAMETER] = truth.contamination
     values[LAMBDA_PARAMETER] = truth.expected_features_per_run
