@@ -286,9 +286,9 @@ double TMSMSData::_log_likelihood(double contamination) const {
 
 TMSMSData::TBlockPass TMSMSData::begin_block_update() {
 	// The pass lays the probabilities out as the parameter does: filter-major.
-	const size_t n_molecules = _dimensions_for_filters[1];
-	_block_filter_probabilities.resize(_filters.size() * n_molecules);
-	for (size_t filter = 0; filter < _filters.size(); ++filter) {
+	const auto [n_filters, n_molecules] = _dimensions_for_filters;
+	_block_filter_probabilities.resize(n_filters * n_molecules);
+	for (size_t filter = 0; filter < n_filters; ++filter) {
 		for (size_t m = 0; m < n_molecules; ++m) {
 			_block_filter_probabilities[_get_linear_index_filter_molecule_pair({filter, m})] =
 			    _filter_probability(filter, static_cast<uint32_t>(m));

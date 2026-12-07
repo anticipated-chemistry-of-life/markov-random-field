@@ -150,8 +150,8 @@ using SpecBinnedBranches =
 	                     PriorOnBinnedBranches>;
 
 // Probability to pass mass spec filter, one per (filter, molecule leaf). The filters are those of
-// the loaded runs (mass_spec/mass_spec_file.h), so the trace names each element
-// `filter_proba_<filter>_<molecule leaf>`.
+// the loaded runs (mass_spec/mass_spec_file.h). TMSMSData names the two dimensions by filter label
+// and molecule leaf. The trace then names each element `filter_proba_<filter>_<molecule leaf>`.
 //
 // stattools turns on automatic state-posterior tracking for any byte-domain parameter, and that
 // tracking sizes a uint8_t counter to Type::max()+1 slots -- so max cannot reach 255.

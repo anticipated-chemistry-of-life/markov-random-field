@@ -421,7 +421,7 @@ TEST(TMassSpecFile_Tests, filters_are_indexed_in_sorted_label_order_whatever_the
 
 TEST(TMassSpecFile_Tests, a_filter_only_on_runs_that_are_not_loaded_is_not_counted) {
 	// Pinus is no species leaf. Ilex/r2 lists only aspirin, so it has no feature left. Neither
-	// counts, so positive is filter 0 even though "blank" and "negative" sort before it.
+	// counts. Positive is filter 0, though "blank" and "negative" sort before it.
 	const auto loaded = load(full_row("Pinus", EXTRACT, "r1", "blank", "f1", "caffeine") +
 	                         full_row("Ilex", EXTRACT, "r2", "negative", "f1", "aspirin") +
 	                         row("Ilex", "r1", "f1", "caffeine"));

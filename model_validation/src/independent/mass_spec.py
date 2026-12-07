@@ -225,6 +225,13 @@ class HistogramDensities:
 
 
 FILTER_PARAMETER = "filter_proba"
+
+
+def filter_parameter_name(filter_label: str, leaf: str) -> str:
+    """The trace name of the filter probability of `leaf` under `filter_label`."""
+    return f"{FILTER_PARAMETER}_{filter_label}_{leaf}"
+
+
 CONTAMINATION_PARAMETER = "contamination_proba"
 LAMBDA_PARAMETER = "ms_lambda"
 UNKNOWN_RATE_PARAMETER = "ms_unknown_rate"
@@ -629,7 +636,7 @@ def truth_values(truth: MassSpecTruth, molecules: TreeIndex) -> dict[str, object
     byte index the C++ stores; the probability is the index over 255.
     """
     values: dict[str, object] = {
-        f"{FILTER_PARAMETER}_{FILTER}_{name}": int(index)
+        filter_parameter_name(FILTER, name): int(index)
         for name, index in zip(molecules.leaf_names(), truth.filter_indices)
     }
     values[CONTAMINATION_PARAMETER] = truth.contamination

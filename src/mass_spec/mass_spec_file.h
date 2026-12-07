@@ -9,8 +9,8 @@
 // pair. Its extract and its filter are labels that every row of the run must repeat. Two runs of
 // one extract and one filter stay two runs. A feature is unique within its run, not across runs.
 // A filter label is not empty and holds neither whitespace nor `_`. The filters are the distinct
-// labels of the loaded runs, indexed in sorted order of label, so the order of the rows does not
-// change them. A filter that no loaded run names is not one of them.
+// labels of the loaded runs. The loader indexes them in sorted order of label. The order of the
+// rows does not change them. A filter that no loaded run names is not one of them.
 //
 // A candidate's weight is its likelihood ratio, exp(log correct density - log incorrect density).
 // A feature's unknown weight is rho n_f + tau sum LR. Here rho is the unknown rate, and n_f

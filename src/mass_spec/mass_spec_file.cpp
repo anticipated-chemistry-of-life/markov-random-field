@@ -342,14 +342,15 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 		feature.candidates.emplace_back(molecule_it->second, log_ratio);
 	}
 
-	// A run loads unless every feature of it went unloaded. Only the filters of loaded runs count.
-	const auto loads = [](const TRunRows &run) {
+	// A run whose every feature went unloaded observes nothing. It is not loaded, and its filter
+	// does not count.
+	const auto is_loaded = [](const TRunRows &run) {
 		return std::ranges::any_of(run.features,
 		                           [](const auto &feature) { return !feature.candidates.empty(); });
 	};
 	TLoaded loaded;
 	for (const auto &run : runs) {
-		if (loads(run)) { loaded.filters.push_back(run.filter); }
+		if (is_loaded(run)) { loaded.filters.push_back(run.filter); }
 	}
 	std::ranges::sort(loaded.filters);
 	const auto [last, end] = std::ranges::unique(loaded.filters);
@@ -365,15 +366,16 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 		loaded.runs_per_species.push_back();
 		loaded.labels.push_back();
 		for (; next_run != runs.end() && next_run->species == species; ++next_run) {
+			if (!is_loaded(*next_run)) {
+				loaded.report.features_not_loaded += next_run->features.size();
+				continue;
+			}
 			TRunLabels labels{next_run->extract, next_run->run, {}, {}};
-			// an unloaded run's filter is not among the filters; its index goes unused
 			const size_t filter_index =
 			    static_cast<size_t>(std::ranges::lower_bound(loaded.filters, next_run->filter) -
 				                    loaded.filters.begin());
 			auto run = build_run(*next_run, filter_index, log_unknown_rate, log_outside_rate,
 			                     loaded.report, labels);
-			// a run whose every feature went unloaded observes nothing
-			if (run.empty()) { continue; }
 			loaded.runs_per_species.pushToLast(std::move(run));
 			loaded.labels.pushToLast(std::move(labels));
 		}

@@ -248,7 +248,7 @@ def _mass_spec_scores(
     parameters = pd.read_csv(base / "simulated_parameters.txt", sep="\t")
     parameters = dict(zip(parameters["name"].astype(str), parameters["value"]))
     # every run of these scenarios has the filter `mass_spec.FILTER`
-    prefix = f"{mass_spec.FILTER_PARAMETER}_{mass_spec.FILTER}_"
+    prefix = mass_spec.filter_parameter_name(mass_spec.FILTER, "")
     filters = [
         n for n in parameters if n.startswith(prefix) and n in trace.columns
     ]
