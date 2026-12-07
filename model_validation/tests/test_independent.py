@@ -1120,7 +1120,10 @@ def test_the_two_filter_scenario_has_its_own_name_that_the_dense_glob_misses():
     assert all(r.exit_code == 0 for r in results), [r.output for r in results]
     base = "independent_y_s63_m63_seed42_ms"
     assert names == [f"{base}_dense", f"{base}_two_filter"]
-    assert not fnmatch.fnmatch(f"{base}_two_filter", "independent_y_s63_m63_seed*_ms_dense")
+    # Each family's glob, with the seed as the wildcard, matches its own scenario alone.
+    for name in names:
+        family = name.replace("seed42", "seed*")
+        assert [n for n in names if fnmatch.fnmatch(n, family)] == [name]
 
 
 def test_the_ms_rungs_hand_the_binary_the_data_and_the_true_rate_and_nothing_else_of_the_truth():

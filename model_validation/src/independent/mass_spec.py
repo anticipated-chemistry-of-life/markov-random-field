@@ -234,8 +234,8 @@ def filter_parameter_name(filter_label: str, leaf: str) -> str:
 
 def split_filter_parameter_name(name: str) -> tuple[str, str] | None:
     """The (filter label, molecule leaf) a filter-probability trace name names, or `None`
-    for any other name. A filter label has no `_`, so the first `_` after the parameter's
-    own name ends it; a molecule leaf may hold `_`."""
+    for any other name. A filter label has no `_`. The first `_` after the parameter's own
+    name therefore ends it. A molecule leaf may hold `_`."""
     prefix = f"{FILTER_PARAMETER}_"
     if not name.startswith(prefix):
         return None
@@ -286,9 +286,8 @@ class Feature:
     """Species leaf number."""
     extract: str
     run: str
-    """The run id, unique within the species. A species' runs of one filter each have their
-    own extract, and its runs of different filters share them: the k-th run of every filter
-    is an acquisition of the k-th extract."""
+    """The run id, unique within the species. The k-th run of every filter is an acquisition
+    of the species' k-th extract. Runs of different filters thus share extracts."""
     filter: str
     feature: str
     candidates: np.ndarray
@@ -412,8 +411,8 @@ def simulate(
     p_detect = np.where(
         field[species_with_runs], filter_indices[:, None, :] / 255.0, contamination
     )
-    # Every species has the same runs under every filter, so the mean over filters and
-    # species is the mean over runs.
+    # Every species has the same runs under every filter. The mean over filters and species
+    # is therefore the mean over runs.
     expected = float(p_detect.sum(axis=2).mean())
     if expected <= 0.0:
         raise ValueError("No molecule can be detected, so there is nothing to simulate.")

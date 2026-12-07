@@ -115,3 +115,18 @@ def test_the_validator_prints_the_field_false_presence_of_a_mass_spec_rung(tmp_p
     assert printed, result.output
     assert float(printed.group(1)) == pytest.approx(0.2, abs=1e-3)
     assert int(printed.group(2)) == 5
+
+
+def test_a_filter_probability_of_the_truth_that_the_trace_does_not_name_is_an_error(tmp_path):
+    base = ms_fixture.write_scenario(tmp_path / "scenario")
+    rung_dir = ms_fixture.write_rung(base, "rung3_from_data_lm")
+    trace_path = rung_dir / "acol_trace.txt"
+    trace = pd.read_csv(trace_path, sep="\t")
+    trace.drop(columns=[f"filter_proba_{ms_fixture.FILTER}_m2"]).to_csv(
+        trace_path, sep="\t", index=False
+    )
+
+    result = CliRunner().invoke(validate.main, [str(base), "rung3_from_data_lm"])
+
+    assert result.exit_code != 0
+    assert f"filter_proba_{ms_fixture.FILTER}_m2" in result.output

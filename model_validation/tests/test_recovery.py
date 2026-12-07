@@ -48,7 +48,7 @@ def test_filter_coverage_is_stratified_by_the_runs_a_molecule_is_present_in():
 
 def test_a_bias_in_one_filter_shows_in_that_filter_s_strata_only():
     # Two filters, 20 molecules each, every molecule present in 1 run of its filter.
-    # Every negative truth sits below the draws, every positive truth inside them.
+    # Every negative truth sits below the draws. Every positive truth sits inside them.
     n = 20
     draws = np.tile(np.arange(100.0)[:, None], (1, 2 * n))
     truth = np.concatenate([np.full(n, 0.0), np.full(n, 50.0)])

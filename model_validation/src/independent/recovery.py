@@ -63,8 +63,8 @@ def coverage_by_runs(
     """Coverage per filter and per stratum of `runs_present`, the number of runs of the
     filter that a molecule is present in. `filters` is the filter label of each column.
 
-    Rows come filter by filter, in sorted order of label, and each passes on its own, so a
-    bias in one filter shows in that filter's strata only.
+    Rows come filter by filter, in sorted order of label. Each row passes on its own. A bias
+    in one filter therefore shows in that filter's strata only.
     """
     covered = is_covered(draws, truth)
     rows = []

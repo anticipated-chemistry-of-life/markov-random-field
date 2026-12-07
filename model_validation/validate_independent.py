@@ -249,23 +249,29 @@ def _mass_spec_scores(
 
     parameters = pd.read_csv(base / "simulated_parameters.txt", sep="\t")
     parameters = dict(zip(parameters["name"].astype(str), parameters["value"]))
-    named = {
-        name: key
+    filter_parameters = {
+        name: pair
         for name in parameters
-        if (key := mass_spec.split_filter_parameter_name(name)) is not None
+        if (pair := mass_spec.split_filter_parameter_name(name)) is not None
     }
-    filters = [name for name in named if name in trace.columns]
-    keys = [named[name] for name in filters]
+    untraced = sorted(set(filter_parameters) - set(trace.columns))
+    if untraced:
+        raise click.ClickException(
+            f"The trace lacks {len(untraced)} filter probabilities of the simulated truth, "
+            f"such as {untraced[0]}. Trace and truth must name them alike."
+        )
+    names = list(filter_parameters)
+    pairs = list(filter_parameters.values())
 
     field = recovery.field_scores(truth_y, posterior, species_with_runs)
     false_presence = recovery.false_presence(
         truth_y, posterior, lotus, species_with_runs
     )
     filter_rows = recovery.coverage_by_runs(
-        trace[filters].to_numpy(),
-        np.array([float(parameters[n]) for n in filters]),
-        np.array([filter_label for filter_label, _ in keys]),
-        recovery.runs_present(truth_y, runs, keys),
+        trace[names].to_numpy(),
+        np.array([float(parameters[n]) for n in names]),
+        np.array([filter_label for filter_label, _ in pairs]),
+        recovery.runs_present(truth_y, runs, pairs),
     )
 
     kappa_name = mass_spec.CONTAMINATION_PARAMETER
@@ -288,7 +294,7 @@ def _mass_spec_scores(
         )
 
     assignment = _assignment_scores(
-        base, rung_dir, {leaf for _, leaf in named.values()}
+        base, rung_dir, {leaf for _, leaf in pairs}
     )
 
     return {
@@ -296,7 +302,7 @@ def _mass_spec_scores(
         "field_false_presence": asdict(false_presence),
         "assignment": asdict(assignment),
         "filter_probabilities": {
-            "n": len(filters),
+            "n": len(names),
             "strata": [asdict(row) for row in filter_rows],
         },
         "kappa": kappa,

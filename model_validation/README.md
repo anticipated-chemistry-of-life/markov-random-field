@@ -383,6 +383,7 @@ scored by `src/independent/recovery.py` from `simulated_Y.txt`, `simulated_lotus
   it): `0`, `1`, `2`, `3-9`, `10+`; empty strata are skipped. The validator reads each
   run's filter from `simulated_ms_data.tsv`, and the filter and molecule leaf from the
   parameter name, `filter_proba_<filter>_<molecule leaf>`: a filter label holds no `_`.
+  A filter probability of the truth that the trace does not name fails the validation.
   A bias in one filter shows in that filter's strata only.
 - **κ.** Whether its 90% interval holds the truth.
 - **Pass rule.** A filter-probability stratum, one filter's one range of runs present,
