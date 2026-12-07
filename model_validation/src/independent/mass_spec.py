@@ -65,7 +65,8 @@ N_FILTER_LEVELS = 255
 """Filter probabilities live on the byte grid `i / 255`, `i` in `0..254`: the C++
 caps the index at 254 (`MAX_FILTER_PROBABILITY_INDEX`), so exactly 1 is not a level."""
 FILTER = "positive"
-"""The filter label of every run. The loader takes one filter among the loaded runs."""
+"""The filter label of every run. The trace names its filter probabilities
+`filter_proba_<filter>_<molecule leaf>`."""
 
 
 @dataclass(frozen=True)
@@ -622,13 +623,13 @@ def write_assignment(
 def truth_values(truth: MassSpecTruth, molecules: TreeIndex) -> dict[str, object]:
     """The true parameters, for `simulated_parameters.txt`.
 
-    `filter_proba_<leaf>` and `contamination_proba` are the names the C++ trace
-    gives its parameters. `ms_unknown_rate` is the name of the C++ option rho is
+    `filter_proba_<filter>_<leaf>` and `contamination_proba` are the names the C++
+    trace gives its parameters. `ms_unknown_rate` is the name of the C++ option rho is
     passed by, and `ms_lambda` has no C++ counterpart. A filter probability is the
     byte index the C++ stores; the probability is the index over 255.
     """
     values: dict[str, object] = {
-        f"{FILTER_PARAMETER}_{name}": int(index)
+        f"{FILTER_PARAMETER}_{FILTER}_{name}": int(index)
         for name, index in zip(molecules.leaf_names(), truth.filter_indices)
     }
     values[CONTAMINATION_PARAMETER] = truth.contamination

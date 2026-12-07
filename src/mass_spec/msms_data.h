@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 class TMarkovField;
@@ -41,7 +42,8 @@ private:
 	TTree *_molecules_tree = nullptr;
 	TTree *_species_tree   = nullptr;
 	std::array<size_t, 2> _dimensions_for_filters{};
-	size_t _number_of_filters;
+	/// The filter labels of the loaded runs, in filter-index order (`mass_spec_file::TLoaded`).
+	std::vector<std::string> _filters;
 	size_t _number_of_species;
 	const TMarkovField &_markov_field;
 
@@ -95,14 +97,13 @@ private:
 
 public:
 	explicit TMSMSData(const std::vector<std::unique_ptr<TTree>> &trees,
-	                   const TMarkovField &markov_field, size_t number_of_filters,
-	                   TypeParamMassSpecFilter *filter_proba,
+	                   const TMarkovField &markov_field, TypeParamMassSpecFilter *filter_proba,
 	                   TypeParamContamination *contamination_proba);
 	~TMSMSData() = default;
 
-	/// Sizes the filter-probability and contamination parameter storages. `box` is the TDataModel
-	/// the parameters hang off; it has to be passed in because this class is no longer the box
-	/// itself.
+	/// Sizes the filter-probability parameter, {filter, molecule leaf}, and the contamination
+	/// parameter storage. `box` is the TDataModel the parameters hang off; it has to be passed in
+	/// because this class is no longer the box itself.
 	void initialize(TDataModel *box);
 	void guess_initial_values();
 

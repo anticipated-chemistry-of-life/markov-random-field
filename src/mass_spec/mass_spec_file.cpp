@@ -162,11 +162,11 @@ struct TBin {
 }
 
 /// Moves the outside structure names of `rows` into `labels`.
-[[nodiscard]] TMassSpecRun build_run(TRunRows &rows, double log_unknown_rate,
+[[nodiscard]] TMassSpecRun build_run(TRunRows &rows, size_t filter_index, double log_unknown_rate,
                                      double log_outside_rate, TLoadReport &report,
                                      TRunLabels &labels) {
 	TMassSpecRun run;
-	run.set_filter_index(0);
+	run.set_filter_index(filter_index);
 	std::vector<uint8_t> unknown_bins;
 	for (size_t f = 0; f < rows.features.size(); ++f) {
 		auto &feature = rows.features[f];
@@ -342,33 +342,38 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 		feature.candidates.emplace_back(molecule_it->second, log_ratio);
 	}
 
+	// A run loads unless every feature of it went unloaded. Only the filters of loaded runs count.
+	const auto loads = [](const TRunRows &run) {
+		return std::ranges::any_of(run.features,
+		                           [](const auto &feature) { return !feature.candidates.empty(); });
+	};
 	TLoaded loaded;
+	for (const auto &run : runs) {
+		if (loads(run)) { loaded.filters.push_back(run.filter); }
+	}
+	std::ranges::sort(loaded.filters);
+	const auto [last, end] = std::ranges::unique(loaded.filters);
+	loaded.filters.erase(last, end);
+
 	loaded.report.skipped_species   = skipped_species.size();
 	loaded.report.skipped_molecules = skipped_molecules.size();
 	// a stable sort keeps the runs of one species in the order the file first names them
 	std::stable_sort(runs.begin(), runs.end(),
 	                 [](const auto &a, const auto &b) { return a.species < b.species; });
-	auto next_run             = runs.begin();
-	// the filter of the first loaded run
-	const std::string *filter = nullptr;
+	auto next_run = runs.begin();
 	for (size_t species = 0; species < species_leaves.size(); ++species) {
 		loaded.runs_per_species.push_back();
 		loaded.labels.push_back();
 		for (; next_run != runs.end() && next_run->species == species; ++next_run) {
 			TRunLabels labels{next_run->extract, next_run->run, {}, {}};
-			auto run =
-			    build_run(*next_run, log_unknown_rate, log_outside_rate, loaded.report, labels);
+			// an unloaded run's filter is not among the filters; its index goes unused
+			const size_t filter_index =
+			    static_cast<size_t>(std::ranges::lower_bound(loaded.filters, next_run->filter) -
+				                    loaded.filters.begin());
+			auto run = build_run(*next_run, filter_index, log_unknown_rate, log_outside_rate,
+			                     loaded.report, labels);
 			// a run whose every feature went unloaded observes nothing
 			if (run.empty()) { continue; }
-			if (filter == nullptr) {
-				filter = &next_run->filter;
-			} else if (*filter != next_run->filter) {
-				throw coretools::TUserError(
-				    "The loaded runs of the mass-spec file '", filename, "' name the filters '",
-				    *filter, "' and '", next_run->filter,
-				    "'. Several filters are not supported yet: every loaded run must name one "
-				    "filter.");
-			}
 			loaded.runs_per_species.pushToLast(std::move(run));
 			loaded.labels.pushToLast(std::move(labels));
 		}

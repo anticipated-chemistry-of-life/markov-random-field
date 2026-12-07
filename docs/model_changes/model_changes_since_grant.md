@@ -182,7 +182,7 @@ None of that is in the code: no ViMMS, no MEMO, no Spec2Vec. The observation is 
 |---|---|
 | **Extract** | one physical sample of one species, prepared by one protocol |
 | **Run** $r$ | one SIRIUS annotation of one mzML: one LC-MS/MS acquisition of one extract under one filter, belonging to species $s(r)$ and keyed by (species, run id). Two acquisitions with the same species, extract and filter are two runs |
-| **Filter** $k(r)$ | the acquisition conditions of the run: its ionization mode, the extraction protocol of its extract and its instrument type. It decides which molecules can be detected. The file names one filter per run. For now every loaded run must name the same filter, and the loader gives every run filter 0 (`mass_spec_file.h`) |
+| **Filter** $k(r)$ | the acquisition conditions of the run: its ionization mode, the extraction protocol of its extract and its instrument type. It decides which molecules can be detected. The file names one filter per run. The filters are the distinct labels of the loaded runs, indexed in sorted order of label (`mass_spec_file.h`). A filter no loaded run names gets no parameters |
 | **Feature** $f$ | one signal a run detected, unique within the run |
 | **Proposed structure** $j$ | one structure listed for $f$ with its scores. Comes from the `feature-probabilities` export (`inference_lotus/ms_prep.py`) |
 | **Candidate** | a proposed structure that is a molecule leaf |
@@ -244,7 +244,7 @@ and $(1,1)$ for a species without runs. This pair is multiplied into the block u
 | Symbol | Code | Size | Prior / status |
 |---|---|---|---|
 | $A_{rf}$ | `TMassSpecRun::_current_assignments` | one per feature | latent. Metropolis–Hastings with five move types (to $U$, from $U$, swap, move to a free candidate, swap with $U$). `--ms_proba_move_to_unknown` $\beta$ (default 0.1) is the probability of proposing a return to $U$. Features are drawn at random; visiting them in order biases the stationary distribution (`msms_run.cpp`). Starts at $U$ |
-| $\eta_{km}$ | `filter_proba` | filters × molecule leaves | grid $i/255$, $i\in\{0,\ldots,254\}$, uniform prior, starts at $128/255$ |
+| $\eta_{km}$ | `filter_proba` | filters × molecule leaves, traced as `filter_proba_<filter>_<molecule leaf>` | grid $i/255$, $i\in\{0,\ldots,254\}$, uniform prior, independent per element, every element starts at $128/255$ |
 | $\kappa$ | `contamination_proba` | scalar | Beta(0.3, 5), starts at 0.001 |
 | $\rho$ | `--ms_unknown_rate` | scalar | **input**, not estimated (ADR-0018). Source: a fit on held-out ground truth, which is a lower bound |
 | $\tau$ | `--ms_outside_rate` | scalar | **input**, not estimated (ADR-0020). Required with `--ms_data`, no default, finite and $\ge 0$. Plug-in value from a pilot run, checked against $\{0.01, 0.1, 1\}$ |
@@ -266,7 +266,7 @@ No ADR or commit records the decision to drop the ViMMS + MEMO route. What the r
 
 | Grant ingredient | Current counterpart |
 |---|---|
-| ViMMS losses during extraction / LC / fragmentation | filter probability $\eta_{km}$ per (protocol, molecule) |
+| ViMMS losses during extraction / LC / fragmentation | filter probability $\eta_{km}$ per (filter, molecule) |
 | MEMO per-entry error $\epsilon$ | contamination $\kappa$, plus the unknown molecule absorbing unexplained features |
 | ISDB-LOTUS in-silico spectra | CSI:FingerID candidate lists, calibrated to $g_1/g_0$ upstream |
 | Sample vector $\bm\xi_i$ (species, tissue, …) | run = (species, run id). Extract and filter are labels of the run, and neither is a tree dimension |
@@ -313,7 +313,7 @@ The grant does not mention validation. The repository now has:
 - ADR-0020 (outside structures in $W_{U,f}$) is in the loader, the assignment posterior writer and the simulator. The simulator's outside pool is exact at $\rho=\lambda/(M+P)$ and $\tau=p_o/(1-p_o)$ (`model_validation/README.md`, "Outside structures"); the rung scripts pass them, and a contrast rung passes $\tau=0$ (#120). The scenarios that are misspecified on purpose are still to come (#115).
 - $\rho$ and $\tau$ are inputs. Estimating them is deferred.
 - Outside structures are exempt from "one molecule per feature per run". This misspecification is accepted (ADR-0020).
-- Only one filter is loaded. The file names a filter per run, and per-filter $\eta_{km}$ exists in the parameter layout. The loader still stops on more than one filter among the loaded runs (#124).
+- Today's field runs are all positive mode, so real inference has one filter until negative field runs are loaded. The 2-filter validation scenario is still to come (#124).
 - Known weakly identified directions: $\alpha_s$ vs $\alpha_m$ vs $\omega$ (ridge), $\omega$ vs $\epsilon$ (#113), the $\gamma$ plateau (#114), and per-clique $\nu$ (SE ≈ 0.5 at 254 branches; `model.tex` §Identifiability).
 - The grant's $D>2$ (tissue, environment) is not supported. Data indexed on only some dimensions needs its own model decision (ADR-0005).
 

@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,25 +39,37 @@ void TMSMSData::_load_runs() {
 	    mass_spec_file::load(filename, leaf_names(*_species_tree), leaf_names(*_molecules_tree),
 		                     ProgramOptions::MS_UNKNOWN_RATE, ProgramOptions::MS_OUTSIDE_RATE);
 	_msms_data = std::move(loaded.runs_per_species);
+	_filters   = std::move(loaded.filters);
 	if (ProgramOptions::WRITE_ASSIGNMENT_POSTERIOR) { _labels = std::move(loaded.labels); }
 
 	_species_has_ms_data.assign(_number_of_species, false);
 	_species_with_ms_data.clear();
-	size_t n_runs     = 0;
 	size_t n_features = 0;
+	std::vector<size_t> runs_per_filter(_filters.size(), 0);
 	for (size_t s = 0; s < _number_of_species; ++s) {
 		const auto runs         = _msms_data.at(s);
 		_species_has_ms_data[s] = !runs.empty();
 		if (!runs.empty()) { _species_with_ms_data.push_back(s); }
-		n_runs += runs.size();
-		for (const auto &run : runs) { n_features += run.number_of_features(); }
+		for (const auto &run : runs) {
+			++runs_per_filter[run.filter_index()];
+			n_features += run.number_of_features();
+		}
 	}
+	const size_t n_runs =
+	    std::accumulate(runs_per_filter.begin(), runs_per_filter.end(), size_t{0});
 
 	const auto &report = loaded.report;
 	auto &log          = coretools::instances::logfile();
 	log.startIndent("Read the mass-spec file '", filename, "' (argument 'ms_data'):");
 	log.list("Loaded ", n_runs, " runs of ", _species_with_ms_data.size(), " species leaves, with ",
 	         n_features, " features. Every assignment starts at the unknown molecule.");
+	log.startIndent("Number of filters among the loaded runs: ", _filters.size(),
+	                ". Each filter has its own filter probability per molecule leaf. Loaded runs "
+	                "per filter:");
+	for (size_t filter = 0; filter < _filters.size(); ++filter) {
+		log.list("'", _filters[filter], "': ", runs_per_filter[filter]);
+	}
+	log.endIndent();
 	log.list("The unknown rate rho is ", ProgramOptions::MS_UNKNOWN_RATE,
 	         " (argument 'ms_unknown_rate'). The outside rate tau is ",
 	         ProgramOptions::MS_OUTSIDE_RATE, " (argument 'ms_outside_rate').");
@@ -85,15 +98,17 @@ void TMSMSData::initialize(TDataModel *box) {
 	const size_t n            = molecule_names.size();
 
 	_proba_to_pass_filter->initStorage(
-	    box, {n * _number_of_filters},
-	    {std::make_shared<coretools::TNamesStrings>(molecule_names)});
+	    box, {_filters.size(), n},
+	    {std::make_shared<coretools::TNamesStrings>(_filters),
+		 std::make_shared<coretools::TNamesStrings>(molecule_names)});
 
 	// scalar — default 1-slot names are correct
 	_proba_contamination->initStorage(box, {1});
 }
 
 void TMSMSData::guess_initial_values() {
-	for (size_t i = 0; i < _molecules_tree->get_number_of_leaves(); ++i) {
+	// every element of every filter
+	for (size_t i = 0; i < _proba_to_pass_filter->size(); ++i) {
 		_proba_to_pass_filter->set(i, ProgramOptions::INDEX_PROBA_TO_PASS_MS_FILTER);
 	}
 
@@ -101,10 +116,9 @@ void TMSMSData::guess_initial_values() {
 }
 
 TMSMSData::TMSMSData(const std::vector<std::unique_ptr<TTree>> &trees,
-                     const TMarkovField &markov_field, size_t number_of_filters,
-                     TypeParamMassSpecFilter *filter_proba,
+                     const TMarkovField &markov_field, TypeParamMassSpecFilter *filter_proba,
                      TypeParamContamination *contamination_proba)
-    : _number_of_filters(number_of_filters), _markov_field(markov_field) {
+    : _markov_field(markov_field) {
 	// Must run before initialize() sizes this parameter's storage: stattools's automatic
 	// state-posterior tracking for a byte-domain parameter needs max() <= 254 (see constants.h).
 	TypeFilterProbability::setMax(MAX_FILTER_PROBABILITY_INDEX);
@@ -122,10 +136,10 @@ TMSMSData::TMSMSData(const std::vector<std::unique_ptr<TTree>> &trees,
 		throw coretools::TUserError("Number of molecules exceeds the maximum allowed (" +
 		                            std::to_string(MAX_NUMBER_OF_MOLECULES) + ")");
 	}
-	_number_of_species      = _species_tree->get_number_of_leaves();
+	_number_of_species = _species_tree->get_number_of_leaves();
 	// once the trees are checked we can initialize the MSMS data
-	_dimensions_for_filters = {_number_of_filters, number_of_molecules};
 	_load_runs();
+	_dimensions_for_filters = {_filters.size(), number_of_molecules};
 	if (ProgramOptions::WRITE_ASSIGNMENT_POSTERIOR) {
 		// the field's own thinning factor, so both posteriors count the same iterations
 		_assignment_posterior.initialize(_msms_data,
@@ -273,8 +287,8 @@ double TMSMSData::_log_likelihood(double contamination) const {
 TMSMSData::TBlockPass TMSMSData::begin_block_update() {
 	// The pass lays the probabilities out as the parameter does: filter-major.
 	const size_t n_molecules = _dimensions_for_filters[1];
-	_block_filter_probabilities.resize(_number_of_filters * n_molecules);
-	for (size_t filter = 0; filter < _number_of_filters; ++filter) {
+	_block_filter_probabilities.resize(_filters.size() * n_molecules);
+	for (size_t filter = 0; filter < _filters.size(); ++filter) {
 		for (size_t m = 0; m < n_molecules; ++m) {
 			_block_filter_probabilities[_get_linear_index_filter_molecule_pair({filter, m})] =
 			    _filter_probability(filter, static_cast<uint32_t>(m));

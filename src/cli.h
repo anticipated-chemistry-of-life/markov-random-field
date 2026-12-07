@@ -265,9 +265,9 @@ public:
 		std::cout
 		    << "--ms_data                      Mass-spec file, tab-separated, with the header "
 		       "'species extract run filter feature molecule log_correct_density "
-		       "log_incorrect_density'. A run is keyed by its species and its run id. Every "
-		       "loaded run must name one filter for now (required in a build with mass spec, "
-		       "letter 'm')\n";
+		       "log_incorrect_density'. A run is keyed by its species and its run id. Each "
+		       "filter of the loaded runs gets its own filter probabilities (required in a build "
+		       "with mass spec, letter 'm')\n";
 		std::cout << "--ms_unknown_rate              Unknown rate rho of the mass-spec data: the "
 		             "unknown molecule's weight per structure proposed for a feature. A feature's "
 		             "unknown weight is rho times its number of proposed structures, plus tau "

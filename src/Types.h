@@ -149,7 +149,9 @@ using SpecBinnedBranches =
     stattools::ParamSpec<TypeBinnedBranchLengths, stattools::Hash<coretools::toHash("bin_branch")>,
 	                     PriorOnBinnedBranches>;
 
-// Probability to pass mass spec filter.
+// Probability to pass mass spec filter, one per (filter, molecule leaf). The filters are those of
+// the loaded runs (mass_spec/mass_spec_file.h), so the trace names each element
+// `filter_proba_<filter>_<molecule leaf>`.
 //
 // stattools turns on automatic state-posterior tracking for any byte-domain parameter, and that
 // tracking sizes a uint8_t counter to Type::max()+1 slots -- so max cannot reach 255.
@@ -157,10 +159,10 @@ using SpecBinnedBranches =
 // UnsignedInt8WithMax rather than the fixed-range UnsignedInt8: exact probability 1.0 (index 255
 // of LINEAR_SPACE_PROBA) is not one of the 255 representable levels.
 using PriorOnMassSpecFilter =
-    stattools::prior::TUniformFixed<stattools::TParameterBase, TypeFilterProbability, 1>;
+    stattools::prior::TUniformFixed<stattools::TParameterBase, TypeFilterProbability, 2>;
 using SpecMassSpecFilter =
     stattools::ParamSpec<TypeFilterProbability, stattools::Hash<coretools::toHash("filter_proba")>,
-	                     PriorOnMassSpecFilter>;
+	                     PriorOnMassSpecFilter, stattools::NumDim<2>>;
 
 // Contamination probability in MassSpec : Y = 0 and MSData = 1
 using PriorOnContaminationProba =

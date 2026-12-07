@@ -995,7 +995,9 @@ def test_rho_is_lambda_over_the_molecule_leaves_and_lambda_follows_the_true_fiel
         values = dict(zip(values["name"].astype(str), values["value"].astype(float)))
         data, _ = _ms_files(out)
 
-    index = np.array([values[f"filter_proba_{n}"] for n in molecules.leaf_names()])
+    index = np.array(
+        [values[f"filter_proba_{mass_spec.FILTER}_{n}"] for n in molecules.leaf_names()]
+    )
     kappa = values["contamination_proba"]
     assert kappa == 0.01
     assert ((index >= 0) & (index <= 254) & (index == index.astype(int))).all()
@@ -1225,19 +1227,21 @@ def test_each_incorrect_density_type_has_its_own_name_that_the_other_families_gl
 # Re-taken when N_BINS moved from 10 to 50, which redraws every branch length: the
 # code that produced them still matched the original pins at 10 bins. Re-taken when the
 # mass-spec files gained the `run` and `filter` columns (#125): without those two columns
-# the new files hash to the previous pins.
+# the new files hash to the previous pins. Re-taken when the filter probabilities gained
+# the filter label in their names (#126): with `filter_proba_positive_` written back as
+# `filter_proba_`, the parameter files hash to the previous pins.
 PRE_OUTSIDE_POOL_HASHES = {
     "dense": {
         mass_spec.DATA_FILE: "a327db475175d2fd65041bf689d690fb1bdc66fac6633f159d7f5e9dc117d261",
         mass_spec.ASSIGNMENT_FILE: "43c42f897a716b683a5d9e69fd80f8260c226baacb694e3466ee87394d37f197",
-        scenario.SIMULATE_PARAMETERS: "2b199af6d03090a6862bd93b8e5742f7c1490defaa8dc09828a95a5ee148f127",
+        scenario.SIMULATE_PARAMETERS: "2122b86665a2051d917155ff3972dfcb20677c97d5f5d7f2bec69586162e6644",
         "meta.json": "1055a7a7bd84ea176dbaf2c271ddd18b4a6df776449bc8ef7b29f85ab6d44742",
         "rung3_from_data_lm.sh": "32f3d8bc1d2c399af1ea3452a2c95f4c53da028f57e182cdbdb3e9b49966851e",
     },
     "sparse": {
         mass_spec.DATA_FILE: "d488516230da1bbf6e4799671d353237e1c1201f30df347bbdc65f1411dd0218",
         mass_spec.ASSIGNMENT_FILE: "f0034b0134fe1994e0d10e97288e534e2681b1afa87b434f9ec5926faeb406a3",
-        scenario.SIMULATE_PARAMETERS: "5735f9f0d547adac545ff6c7529d72cfe872f45cac31336a60afd0b6df24a267",
+        scenario.SIMULATE_PARAMETERS: "be9ec86d5feff53117d7016c990d5765bcc5fe6279974f9fefff93c7d36a2900",
         "meta.json": "3cdf2a2aa6d93bc95b0477dc3d5225ffe41ec0f58ebb453ff7f5667cb770970e",
         "rung3_from_data_lm.sh": "9cc8695300ed65078bda2d0d32fd78ceec9c8a903c26068d6ac42863cdd3b25b",
     },
@@ -1332,7 +1336,9 @@ def test_the_parameters_file_holds_the_pool_and_the_rho_and_tau_the_model_is_exa
         field = io.read_field(out / "simulated_Y.txt", molecules.n_leaves)
         values = _parameters_of(out)
 
-    index = np.array([values[f"filter_proba_{n}"] for n in molecules.leaf_names()])
+    index = np.array(
+        [values[f"filter_proba_{mass_spec.FILTER}_{n}"] for n in molecules.leaf_names()]
+    )
     lam = np.where(field, index / 255.0, values["contamination_proba"]).sum(axis=1).mean()
     p_o = 2.0 * lam / pool
 

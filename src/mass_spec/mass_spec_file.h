@@ -8,8 +8,9 @@
 // and every row names one structure proposed for one feature. A run is a (species leaf, run id)
 // pair. Its extract and its filter are labels that every row of the run must repeat. Two runs of
 // one extract and one filter stay two runs. A feature is unique within its run, not across runs.
-// A filter label is not empty and holds neither whitespace nor `_`. Every loaded run must name
-// one filter for now, and the loader gives each run filter 0.
+// A filter label is not empty and holds neither whitespace nor `_`. The filters are the distinct
+// labels of the loaded runs, indexed in sorted order of label, so the order of the rows does not
+// change them. A filter that no loaded run names is not one of them.
 //
 // A candidate's weight is its likelihood ratio, exp(log correct density - log incorrect density).
 // A feature's unknown weight is rho n_f + tau sum LR. Here rho is the unknown rate, and n_f
@@ -92,6 +93,9 @@ struct TLoaded {
 	coretools::TNestedVector<TMassSpecRun> runs_per_species;
 	/// The labels of `runs_per_species`, run for run.
 	coretools::TNestedVector<TRunLabels> labels;
+	/// The filter labels of the loaded runs, each once, in index order: sorted. A run's
+	/// `filter_index()` indexes this.
+	std::vector<std::string> filters;
 	TLoadReport report;
 };
 
@@ -104,7 +108,6 @@ struct TLoaded {
 /// - a duplicate (species, run, feature, molecule) row;
 /// - a run whose rows disagree on the filter or the extract;
 /// - a filter label that is empty or holds whitespace or `_`;
-/// - loaded runs that name more than one filter;
 /// - a log density that is not a finite number, a missing one included;
 /// - a likelihood ratio whose log is not finite;
 /// - a rho that is not positive and finite, or a tau that is negative or not finite;

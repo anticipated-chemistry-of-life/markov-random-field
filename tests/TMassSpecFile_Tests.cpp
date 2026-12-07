@@ -396,23 +396,39 @@ TEST(TMassSpecFile_Tests,
 	EXPECT_EQ(loaded.runs_per_species.at(0).size(), 1);
 }
 
-TEST(TMassSpecFile_Tests, loaded_runs_that_name_two_filters_are_an_error_for_now) {
-	const auto message = expect_user_error(
-	    [&] {
-		    (void)load(row("Ilex", "r1", "f1", "caffeine") +
-			           full_row("Quercus", EXTRACT, "r1", "negative", "f1", "rutin"));
-	    },
-	    "two filters");
-	EXPECT_TRUE(mentions(message, "not supported")) << message;
+TEST(TMassSpecFile_Tests, filters_are_indexed_in_sorted_label_order_whatever_the_row_order) {
+	const std::string ilex_negative = full_row("Ilex", EXTRACT, "r1", "negative", "f1", "caffeine");
+	const std::string ilex_positive = full_row("Ilex", EXTRACT, "r2", "positive", "f1", "rutin");
+	const std::string quercus_blank = full_row("Quercus", EXTRACT, "r1", "blank", "f1", "rutin");
+	for (const auto &rows : {ilex_positive + quercus_blank + ilex_negative,
+	                         ilex_negative + ilex_positive + quercus_blank,
+	                         quercus_blank + ilex_positive + ilex_negative}) {
+		const auto loaded = load(rows);
+
+		EXPECT_EQ(loaded.filters, (std::vector<std::string>{"blank", "negative", "positive"}));
+		std::map<std::string, size_t> filter_of_run;
+		for (size_t species = 0; species < SPECIES.size(); ++species) {
+			const auto runs   = loaded.runs_per_species.at(species);
+			const auto labels = loaded.labels.at(species);
+			for (size_t r = 0; r < runs.size(); ++r) {
+				filter_of_run[SPECIES[species] + "/" + labels[r].run] = runs[r].filter_index();
+			}
+		}
+		EXPECT_EQ(filter_of_run, (std::map<std::string, size_t>{
+		                             {"Ilex/r1", 1}, {"Ilex/r2", 2}, {"Quercus/r1", 0}}));
+	}
 }
 
-TEST(TMassSpecFile_Tests, a_second_filter_only_on_runs_that_are_not_loaded_is_no_error) {
-	// Pinus is no species leaf. Ilex/r2 lists only aspirin, so it has no feature left.
-	const auto loaded = load(row("Ilex", "r1", "f1", "caffeine") +
-	                         full_row("Pinus", EXTRACT, "r1", "negative", "f1", "caffeine") +
-	                         full_row("Ilex", EXTRACT, "r2", "negative", "f1", "aspirin"));
+TEST(TMassSpecFile_Tests, a_filter_only_on_runs_that_are_not_loaded_is_not_counted) {
+	// Pinus is no species leaf. Ilex/r2 lists only aspirin, so it has no feature left. Neither
+	// counts, so positive is filter 0 even though "blank" and "negative" sort before it.
+	const auto loaded = load(full_row("Pinus", EXTRACT, "r1", "blank", "f1", "caffeine") +
+	                         full_row("Ilex", EXTRACT, "r2", "negative", "f1", "aspirin") +
+	                         row("Ilex", "r1", "f1", "caffeine"));
 
-	EXPECT_EQ(loaded.runs_per_species.at(0).size(), 1);
+	EXPECT_EQ(loaded.filters, (std::vector<std::string>{"positive"}));
+	ASSERT_EQ(loaded.runs_per_species.at(0).size(), 1);
+	EXPECT_EQ(loaded.runs_per_species.at(0)[0].filter_index(), 0);
 }
 
 TEST(TMassSpecFile_Tests, a_molecule_leaf_named_like_the_unlisted_row_is_an_error) {

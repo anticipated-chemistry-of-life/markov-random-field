@@ -84,7 +84,7 @@ MISSED = frozenset(
         "species_log_nu_m4",
         "molecules_alpha_s2",
         "molecules_alpha_s3",
-        "filter_proba_m4",
+        "filter_proba_positive_m4",
         "contamination_proba",
     }
 )
@@ -136,7 +136,10 @@ def write_scenario(
     _name_value(
         base / "simulated_parameters.txt",
         {
-            **{f"filter_proba_{m}": index for m, index in FILTER_INDICES.items()},
+            **{
+                f"filter_proba_{FILTER}_{m}": index
+                for m, index in FILTER_INDICES.items()
+            },
             "contamination_proba": CONTAMINATION,
         },
     )
@@ -252,7 +255,10 @@ def write_rung(
     truth = {
         **SPECIES_TREE_TRUTH,
         **MOLECULE_TREE_TRUTH,
-        **{f"filter_proba_{m}": float(index) for m, index in FILTER_INDICES.items()},
+        **{
+            f"filter_proba_{FILTER}_{m}": float(index)
+            for m, index in FILTER_INDICES.items()
+        },
         "contamination_proba": CONTAMINATION,
     }
     drawn = {
