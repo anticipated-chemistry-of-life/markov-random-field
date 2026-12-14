@@ -101,7 +101,8 @@ TModel::TModel(size_t n_iterations, const std::string &prefix, bool simulate)
 #endif
 #ifdef USE_MS_DATA
       ,
-      _mass_spec_filters("filter_proba", &_prior_on_mass_spec_filter, {_prefix}),
+      _mass_spec_filters("filter_proba", &_prior_on_mass_spec_filter,
+	                       {_prefix, ProgramOptions::FILTER_PROBA_PRIOR_PARAMETERS}),
       _contamination_proba("contamination_proba", &_prior_contamination_proba,
 	                       {_prefix, ProgramOptions::FIXED_PRIOR_ON_MASS_SPEC_CONTAMINATION_PROBA})
 #endif
