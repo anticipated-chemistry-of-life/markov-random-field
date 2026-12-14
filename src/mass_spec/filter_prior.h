@@ -11,12 +11,8 @@
 /// The fixed Beta(a, b) prior on a filter index, a byte on the grid of mass_spec/filter_grid.h.
 ///
 /// stattools' TBetaFixed needs a floating point type, so it cannot sit on a byte. This prior gives
-/// index `i` the Beta mass of its bin, `F((i+1)/255) - F(i/255)`, read from the table
-/// `filter_grid::beta_log_bin_masses` builds once, when the parameters are set. The table has
-/// 255 entries whatever `Type::max()` is: stattools sets the prior's parameters before
-/// `TMSMSData` caps `Type::max()`, so nothing here may depend on it.
-///
-/// The parameters are written 'a,b', like those of stattools' Beta priors.
+/// index `i` the Beta mass of its bin. The table of masses is built once, when the parameters are
+/// set, and has 255 entries whatever `Type::max()` is. The parameters are written 'a,b'.
 template<typename Derived, typename Type, size_t NumDim>
 class TBinnedBetaFixed : public stattools::prior::TStochasticBase<Derived, Type, NumDim> {
 private:

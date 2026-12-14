@@ -157,8 +157,8 @@ using SpecBinnedBranches =
 // stattools turns on automatic state-posterior tracking for any byte-domain parameter, and that
 // tracking sizes a uint8_t counter to Type::max()+1 slots -- so max cannot reach 255.
 // TMSMSData's constructor caps it to MAX_FILTER_PROBABILITY_INDEX (254), which is why this is
-// UnsignedInt8WithMax rather than the fixed-range UnsignedInt8: index 255 is
-// past the end of filter_grid, whose 255 levels are the bin centres.
+// UnsignedInt8WithMax rather than the fixed-range UnsignedInt8. Index 255 is not a level of
+// filter_grid.
 using PriorOnMassSpecFilter =
     TBinnedBetaFixed<stattools::TParameterBase, TypeFilterProbability, 2>;
 using SpecMassSpecFilter =

@@ -12,6 +12,12 @@ The filter probability $\eta_{km}$ has the prior $\text{Beta}(a,b)$ with $a=b=0.
 
 **Fixed $a,b$, not inferred.** About 900 molecules have data. Their filter probabilities are confounded with the field: a low filter probability and an absent molecule explain the same non-detections. The data cannot fix $a$ and $b$ well, and the prior would then be set by the model it is meant to constrain. $a,b$ are inputs with a sensitivity check instead.
 
+## Tail numerics
+
+The mass of bin $i$ is a difference of two values of the regularized incomplete Beta function $I$. For the upper bins, $I_x(a,b)$ is close to 1. A difference of two such values loses the mass of a tail bin. The identity $I_x(a,b)=1-I_{1-x}(b,a)$ gives the mass as $I_{1-i/255}(b,a)-I_{1-(i+1)/255}(b,a)$, a difference of two small numbers. The code uses this form for every bin that ends above 0.5. For Beta(0.5, 40) the top bin is about $10^{-70}$, where the direct difference gives 0.
+
+The incomplete Beta function of coretools is accurate to about $10^{-8}$. The 255 masses therefore sum to 1 only up to that error, and the prior does not renormalise them. The Python simulator uses `scipy.special.betainc`, exact to machine precision. It splits the bins at 127 and 128, which differs from the C++ split and changes no value beyond that accuracy.
+
 ## Consequences
 
 - Mixing risk. A filter probability with no data must cross the low middle of the prior to move between the ends. The proposal width adapts to the pooled acceptance rate, which filter probabilities with no data dominate. The end-to-end run checks this before real data use.

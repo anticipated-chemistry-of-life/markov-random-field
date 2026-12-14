@@ -110,7 +110,7 @@ void TMSMSData::initialize(TDataModel *box) {
 void TMSMSData::guess_initial_values() {
 	// every element of every filter
 	for (size_t i = 0; i < _proba_to_pass_filter->size(); ++i) {
-		_proba_to_pass_filter->set(i, ProgramOptions::INDEX_PROBA_TO_PASS_MS_FILTER);
+		_proba_to_pass_filter->set(i, ProgramOptions::INITIAL_FILTER_PROBABILITY_INDEX);
 	}
 
 	_proba_contamination->set(ProgramOptions::PROBA_OF_MS_CONTAMINATION);

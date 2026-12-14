@@ -65,9 +65,9 @@ public:
 	/// (proposals keep being made but are never accepted).
 	static inline double LOG_NU_C_INIT_SD = 0.1;
 
-	/// the index of the probability to pass the MS filter; 127 is p = 0.5. Probabilities are in
-	/// mass_spec/filter_grid.h
-	static inline size_t INDEX_PROBA_TO_PASS_MS_FILTER = 127;
+	/// The start index of every filter probability; 127 is p = 0.5. The grid is in
+	/// mass_spec/filter_grid.h.
+	static inline size_t INITIAL_FILTER_PROBABILITY_INDEX = 127;
 
 	static inline double PROBA_OF_MS_CONTAMINATION = 0.001;
 
@@ -106,9 +106,8 @@ public:
 	/// every tree. The default is an exponential of mean 1. The mean is shape / rate.
 	static inline std::string GAMMA_PRIOR_PARAMETERS = "1.0,1.0";
 
-	/// The parameters 'a,b' of the Beta prior on the probability that a present molecule passes a
-	/// mass-spec filter, on the bin-centre grid of mass_spec/filter_grid.h. The default is
-	/// U-shaped: it puts the mass towards 0 and 1.
+	/// The parameters 'a,b' of the Beta prior on the filter probability, on the grid of
+	/// mass_spec/filter_grid.h. The default is U-shaped: it puts the mass towards 0 and 1.
 	static inline std::string FILTER_PROBA_PRIOR_PARAMETERS = "0.5,0.5";
 
 	static inline std::string_view FIXED_PRIOR_ON_VAR_LOG_NU = "1.0,2.0";
@@ -277,7 +276,7 @@ public:
 		             "the LOTUS detection rate gamma. Default '1,1', an exponential of mean 1. "
 		             "The mean is shape/rate\n";
 		std::cout << "--filter_proba_prior_parameters Parameters 'a,b' of the Beta prior on the "
-		             "probability that a molecule passes a mass-spec filter (finite, > 0). "
+		             "filter probability (finite, > 0). "
 		             "Default '0.5,0.5', U-shaped. Beta(1,1) is uniform\n";
 		std::cout << "--ms_proba_move_to_unknown     Probability of proposing to move an assigned "
 		             "MS feature back to the unknown molecule (in (0,1))\n";

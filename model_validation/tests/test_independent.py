@@ -1003,7 +1003,7 @@ def test_rho_is_lambda_over_the_molecule_leaves_and_lambda_follows_the_true_fiel
     assert ((index >= 0) & (index <= 254) & (index == index.astype(int))).all()
 
     # Dense: every species leaf has runs, so every run's expectation counts.
-    expected = np.where(field, (index + 0.5) / 255.0, kappa).sum(axis=1).mean()
+    expected = np.where(field, mass_spec.filter_probability(index), kappa).sum(axis=1).mean()
     assert values["ms_lambda"] == pytest.approx(expected)
     assert values["ms_unknown_rate"] == pytest.approx(
         values["ms_lambda"] / molecules.n_leaves
@@ -1097,7 +1097,10 @@ def test_the_two_filter_layout_draws_a_filter_probability_per_filter_and_molecul
     assert (index[0] != index[1]).any()
 
     kappa = values["contamination_proba"]
-    per_filter = [np.where(field, (row + 0.5) / 255.0, kappa).sum(axis=1).mean() for row in index]
+    per_filter = [
+        np.where(field, mass_spec.filter_probability(row), kappa).sum(axis=1).mean()
+        for row in index
+    ]
     assert values["ms_lambda"] == pytest.approx(np.mean(per_filter))
 
 
@@ -1120,6 +1123,12 @@ def test_filter_indices_follow_the_beta_bin_masses_of_the_prior():
     assert share[254] == pytest.approx(0.0399, abs=0.004)
     assert share[127] == pytest.approx(0.0025, abs=0.001)
     assert counts[:5].sum() > 5 * counts[125:130].sum()
+
+
+def test_a_filter_index_stands_for_its_bin_centre():
+    assert mass_spec.filter_probability(0) == pytest.approx(0.5 / 255)
+    assert mass_spec.filter_probability(127) == 0.5
+    assert mass_spec.filter_probability(np.array([254])) == pytest.approx([254.5 / 255])
 
 
 def test_a_uniform_prior_draws_every_bin_equally_often():
@@ -1378,13 +1387,9 @@ def test_each_incorrect_density_type_has_its_own_name_that_the_other_families_gl
 # mass-spec files gained the `run` and `filter` columns (#125): without those two columns
 # the new files hash to the previous pins. Re-taken when the filter probabilities gained
 # the filter label in their names (#126): with `filter_proba_positive_` written back as
-# `filter_proba_`, the parameter files hash to the previous pins. Re-taken when a filter index
-# came to mean the bin centre `(i + 0.5) / 255` instead of `i / 255`: the indices drawn are the
-# same, but they detect molecules with other probabilities, so the lambda in the parameter
-# file changes, and with it the files that carry it (meta and the rung script), and the data
-# and assignment where a detection flipped. Re-taken when the filter indices came to be drawn
-# from the Beta(0.5, 0.5) bin masses instead of uniformly (#133): every filter index and the
-# data change, and the rung scripts gained `--filter_proba_prior_parameters`.
+# `filter_proba_`, the parameter files hash to the previous pins. Re-taken for #129: the filter
+# indices are now drawn from the Beta(0.5, 0.5) bin masses and mean the bin centre, so the data
+# and the rung scripts change.
 PRE_OUTSIDE_POOL_HASHES = {
     "dense": {
         mass_spec.DATA_FILE: "cecaa87614e65c991b25abb893dca055fa486cd28096560ce6a8da9f7b6680cb",
@@ -1494,7 +1499,11 @@ def test_the_parameters_file_holds_the_pool_and_the_rho_and_tau_the_model_is_exa
     index = np.array(
         [values[f"filter_proba_{mass_spec.FILTER}_{n}"] for n in molecules.leaf_names()]
     )
-    lam = np.where(field, (index + 0.5) / 255.0, values["contamination_proba"]).sum(axis=1).mean()
+    lam = (
+        np.where(field, mass_spec.filter_probability(index), values["contamination_proba"])
+        .sum(axis=1)
+        .mean()
+    )
     p_o = 2.0 * lam / pool
 
     assert values["ms_outside_pool"] == pool

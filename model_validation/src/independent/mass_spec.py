@@ -65,6 +65,14 @@ N_FILTER_LEVELS = 255
 """Filter probabilities live on the byte grid `(i + 0.5) / 255`, `i` in `0..254`, the
 bin centres: the C++ caps the index at 254 (`MAX_FILTER_PROBABILITY_INDEX`), and the
 grid holds neither 0 nor 1."""
+
+
+def filter_probability(index):
+    """The filter probability of a filter index: the bin centre `(index + 0.5) / 255`.
+    `index` is an int or an integer array."""
+    return (index + 0.5) / N_FILTER_LEVELS
+
+
 FILTER_PROBA_PRIOR_PARAMETERS = (0.5, 0.5)
 """The Beta(a, b) prior of a filter probability: acol's default of `--filter_proba_prior_parameters`
 (`src/cli.h`), U-shaped. The simulator draws the filter indices from it and passes it to acol."""
@@ -95,10 +103,9 @@ def validated_filter_prior(prior: tuple[float, float]) -> tuple[float, float]:
 
 
 def filter_bin_masses(a: float, b: float) -> np.ndarray:
-    """The Beta(a, b) mass of each of the `N_FILTER_LEVELS` bins `(i/255, (i+1)/255]`:
-    `F((i+1)/255) - F(i/255)`. The upper half uses `F(x) = 1 - F_{b,a}(1 - x)`, so the
-    difference is taken between two small numbers, not two near 1, and a tail bin keeps its
-    mass."""
+    """The Beta(a, b) mass of each of the `N_FILTER_LEVELS` bins `(i/255, (i+1)/255]`.
+    The upper half comes from the mirrored function, so tail bins keep their mass.
+    See ADR-0021, "Tail numerics"."""
     edges = np.arange(N_FILTER_LEVELS + 1) / N_FILTER_LEVELS
     lower = np.diff(betainc(a, b, edges[: N_FILTER_LEVELS // 2 + 2]))
     mirrored = -np.diff(betainc(b, a, 1.0 - edges[N_FILTER_LEVELS // 2 + 1 :]))
@@ -460,7 +467,7 @@ def simulate(
     ).astype(np.uint8)
     # [filter, species with runs, molecule leaf]
     p_detect = np.where(
-        field[species_with_runs], (filter_indices[:, None, :] + 0.5) / 255.0, contamination
+        field[species_with_runs], filter_probability(filter_indices[:, None, :]), contamination
     )
     # Every species has the same runs under every filter. The mean over filters and species
     # is therefore the mean over runs.
