@@ -178,6 +178,10 @@ _Avoid_: experiment, injection, MS run, acquisition
 The acquisition conditions of a run that decide which molecules it can detect at all: the combination of its ionization mode, the extraction protocol of its extract, and its instrument type. Runs that agree on every condition the data distinguishes share a filter. Every run has exactly one. The probability that a present molecule passes it is a parameter per (filter, molecule leaf).
 _Avoid_: extraction (as a noun for the protocol), method, protocol, polarity (for the filter as a whole)
 
+**Filter probability**:
+The probability that a present molecule is extracted, ionized, separated, fragmented and then detected in a run under a given filter. One per (filter, molecule leaf), shared by every species. Every run under that filter reads the same value, so its runs are not independent tests of one molecule.
+_Avoid_: filter proba, pass probability, detection probability
+
 **Feature**:
 One signal a run detected, unique within that run and not across runs. It is explained by exactly one candidate or by the unknown molecule.
 _Avoid_: peak, signal, spectrum, ion
