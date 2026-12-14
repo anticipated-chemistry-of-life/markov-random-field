@@ -138,8 +138,12 @@ so a recovery failure points at the code and not at misspecification.
   255-node trees.
 - **Detection.** A present molecule is detected in a run with the filter probability
   of the run's filter, an absent one with κ = 0.01. Filter probabilities are drawn
-  uniformly on the byte grid, a bin centre `(i + 0.5) / 255` for `i` in 0..254 (never 0 or
-  1), independently per (filter, molecule leaf). Each detected molecule produces exactly one feature.
+  from the Beta(a, b) prior on the byte grid, a bin centre `(i + 0.5) / 255` for `i` in 0..254
+  (never 0 or 1), independently per (filter, molecule leaf). Bin `i` has the mass
+  `F((i + 1) / 255) − F(i / 255)` of the Beta(a, b) distribution function `F`. `(a, b)` is
+  `--filter_proba_prior_parameters a,b` (finite, > 0, default `0.5,0.5` as in acol), and the
+  rung scripts pass the same pair to acol, so the truth is a draw from the model's prior.
+  Each detected molecule produces exactly one feature.
 - **Unknown features.** Each run also gets Poisson(λ) unknown features. λ is the
   expected number of molecule features per run under the true Y, filter
   probabilities and κ, so about half of all features are unknown (without an
@@ -186,7 +190,7 @@ runs per species leaf split by filter:
 - **Runs.** Every species leaf has one run under `negative` (`run_1`) and one under
   `positive` (`run_2`). The two are acquisitions of the species' one extract,
   `extract_1`, so two runs of one extract stay two runs.
-- **Truth.** A filter probability per (filter, molecule leaf), each drawn on the byte grid
+- **Truth.** A filter probability per (filter, molecule leaf), each drawn from the Beta prior on the byte grid
   on its own. `simulated_parameters.txt` names them `filter_proba_negative_<leaf>` and
   `filter_proba_positive_<leaf>`, as the trace does. A run detects a present molecule with
   its own filter's probability. λ is the mean over runs, so over both filters, of the

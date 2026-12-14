@@ -14,7 +14,12 @@ import pathlib
 
 import click
 
-from src.independent.mass_spec import LAYOUTS, MassSpecOptions
+from src.independent.mass_spec import (
+    FILTER_PROBA_PRIOR_PARAMETERS,
+    LAYOUTS,
+    MassSpecOptions,
+    parse_filter_prior,
+)
 from src.independent.scenario import (
     OUTSIDE_CONTRAST_NAME,
     OUTSIDE_SUFFIX,
@@ -97,6 +102,13 @@ from src.independent.scenario import (
     "probabilities. The rungs then run on the 'lm' build.",
 )
 @click.option(
+    "--filter_proba_prior_parameters",
+    default=None,
+    help="With --mass_spec: parameters 'a,b' of the Beta prior on a filter probability "
+    "(finite, > 0). Each filter index is drawn from its bin masses on the byte grid, and "
+    "the rung scripts pass the pair to acol. Default 0.5,0.5, acol's own.",
+)
+@click.option(
     "--outside_pool",
     type=click.IntRange(min=0),
     default=0,
@@ -151,8 +163,16 @@ def main(out: str | None, layout: str | None, **kwargs) -> None:
         or kwargs["top_k"] is not None
     ) and not layout:
         raise click.UsageError("--outside_pool, --g0_draw_shape and --top_k need --mass_spec.")
+    if kwargs["filter_proba_prior_parameters"] is not None and not layout:
+        raise click.UsageError("--filter_proba_prior_parameters needs --mass_spec.")
     try:
+        prior = (
+            parse_filter_prior(kwargs["filter_proba_prior_parameters"])
+            if kwargs["filter_proba_prior_parameters"] is not None
+            else FILTER_PROBA_PRIOR_PARAMETERS
+        )
         ms_options = MassSpecOptions(
+            filter_proba_prior_parameters=prior,
             outside_pool=kwargs["outside_pool"],
             g0_draw_shape=kwargs["g0_draw_shape"],
             top_k=kwargs["top_k"],

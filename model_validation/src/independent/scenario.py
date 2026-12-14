@@ -314,6 +314,9 @@ def build_scenario(out: pathlib.Path, config: ScenarioConfig) -> dict:
             "contamination": ms_truth.contamination,
             "expected_features_per_run": ms_truth.expected_features_per_run,
             "unknown_rate": ms_truth.unknown_rate,
+            "filter_proba_prior_parameters": list(
+                config.ms_options.filter_proba_prior_parameters
+            ),
         }
         if config.ms_options.outside_pool > 0:
             meta["mass_spec"].update(
@@ -480,9 +483,11 @@ def _write_scripts(
     def ms_flags(outside_rate: float) -> str:
         assert ms_truth is not None
         tau = repr(outside_rate) if outside_rate else "0"
+        a, b = config.ms_options.filter_proba_prior_parameters
         return (
             f"--ms_data {M.DATA_FILE} --ms_unknown_rate {ms_truth.unknown_rate!r} "
-            f"--ms_outside_rate {tau} --write_assignment_posterior"
+            f"--ms_outside_rate {tau} --write_assignment_posterior "
+            f"--filter_proba_prior_parameters {a!r},{b!r}"
         )
 
     for name, flags, extra, offset in rungs_of(config):

@@ -1101,6 +1101,86 @@ def test_the_two_filter_layout_draws_a_filter_probability_per_filter_and_molecul
     assert values["ms_lambda"] == pytest.approx(np.mean(per_filter))
 
 
+def _drawn_filter_indices(prior, seed=5):
+    """The filter indices of a one-filter draw of 40000 molecule leaves under `prior`."""
+    rng = np.random.default_rng(seed)
+    field = np.ones((3, 40_000), dtype=bool)
+    options = mass_spec.MassSpecOptions(filter_proba_prior_parameters=prior)
+    return mass_spec.simulate(rng, field, mass_spec.LAYOUTS["dense"], options).filter_indices
+
+
+def test_filter_indices_follow_the_beta_bin_masses_of_the_prior():
+    """Beta(0.5, 0.5) is the arcsine law: an end bin holds (2/pi) asin(sqrt(1/255)) = 0.0399
+    of the mass, a middle bin about 0.0025."""
+    drawn = _drawn_filter_indices((0.5, 0.5))
+    assert drawn.dtype == np.uint8
+    counts = np.bincount(drawn.ravel(), minlength=mass_spec.N_FILTER_LEVELS)
+    share = counts / drawn.size
+    assert share[0] == pytest.approx(0.0399, abs=0.004)
+    assert share[254] == pytest.approx(0.0399, abs=0.004)
+    assert share[127] == pytest.approx(0.0025, abs=0.001)
+    assert counts[:5].sum() > 5 * counts[125:130].sum()
+
+
+def test_a_uniform_prior_draws_every_bin_equally_often():
+    drawn = _drawn_filter_indices((1.0, 1.0))
+    counts = np.bincount(drawn.ravel(), minlength=mass_spec.N_FILTER_LEVELS)
+    assert counts.min() > 0.6 * drawn.size / 255
+    assert counts.max() < 1.5 * drawn.size / 255
+
+
+def test_bin_masses_stay_accurate_in_the_far_upper_tail():
+    masses = mass_spec.filter_bin_masses(0.5, 0.5)
+    assert masses.sum() == pytest.approx(1.0, abs=1e-12)
+    assert masses == pytest.approx(masses[::-1], rel=1e-12, abs=0.0)
+    # Beta(0.5, 40) leaves the top bin about 1e-70: 1 - F(254/255) by subtraction is 0.
+    assert 0.0 < mass_spec.filter_bin_masses(0.5, 40.0)[-1] < 1e-60
+
+
+@pytest.mark.parametrize(
+    "bad", [(0.0, 1.0), (1.0, -1.0), (float("nan"), 1.0), (1.0, float("inf"))]
+)
+def test_a_filter_prior_must_be_finite_and_positive(bad):
+    with pytest.raises(ValueError, match="filter_proba_prior_parameters"):
+        mass_spec.MassSpecOptions(filter_proba_prior_parameters=bad)
+
+
+def test_every_rung_script_carries_the_filter_prior_the_indices_were_drawn_from():
+    options = mass_spec.MassSpecOptions(filter_proba_prior_parameters=(2.0, 3.5))
+    with tempfile.TemporaryDirectory() as tmp:
+        out, _, _ = _ms_scenario(tmp, "two_filter", ms_options=options)
+        scripts = {p.name: p.read_text() for p in out.glob("rung*.sh")}
+    assert scripts
+    assert all("--filter_proba_prior_parameters 2.0,3.5\n" in text for text in scripts.values())
+
+
+def test_the_default_filter_prior_is_acols_constant():
+    with tempfile.TemporaryDirectory() as tmp:
+        out, _, _ = _ms_scenario(tmp, "two_filter")
+        text = (out / "rung3_from_data_lm.sh").read_text()
+    assert "--filter_proba_prior_parameters 0.5,0.5\n" in text
+
+
+def test_the_simulator_cli_takes_the_filter_prior_as_a_comma_pair():
+    from click.testing import CliRunner
+
+    from simulate_independent import main
+
+    runner = CliRunner()
+    with tempfile.TemporaryDirectory() as tmp:
+        args = [
+            "--number_of_species", "63", "--number_of_molecules", "63",
+            "--mass_spec", "two_filter", "--out", f"{tmp}/s",
+        ]
+        ok = runner.invoke(main, [*args, "--filter_proba_prior_parameters", "1,2"])
+        assert ok.exit_code == 0, ok.output
+        script = (pathlib.Path(tmp) / "s" / "rung3_from_data_lm.sh").read_text()
+        assert "--filter_proba_prior_parameters 1.0,2.0\n" in script
+        for bad in ("0,1", "1", "a,b", "1,2,3"):
+            result = runner.invoke(main, [*args, "--filter_proba_prior_parameters", bad])
+            assert result.exit_code != 0, bad
+
+
 def test_the_two_filter_scenario_has_its_own_name_that_the_dense_glob_misses():
     import fnmatch
 
@@ -1143,7 +1223,9 @@ def test_the_ms_rungs_hand_the_binary_the_data_and_the_true_rate_and_nothing_els
         for truth in (mass_spec.ASSIGNMENT_FILE, scenario.SIMULATE_PARAMETERS):
             assert truth not in body, name
         for parameter in (mass_spec.FILTER_PARAMETER, mass_spec.CONTAMINATION_PARAMETER):
-            assert f"--{parameter}" not in body, name
+            assert f"--{parameter} " not in body, name
+        # The filter prior's hyperparameters are not a filter probability: acol is told them.
+        assert "--filter_proba_prior_parameters 0.5,0.5\n" in body, name
         assert 'FLAGS="lm"' in body, name
 
 
@@ -1300,21 +1382,23 @@ def test_each_incorrect_density_type_has_its_own_name_that_the_other_families_gl
 # came to mean the bin centre `(i + 0.5) / 255` instead of `i / 255`: the indices drawn are the
 # same, but they detect molecules with other probabilities, so the lambda in the parameter
 # file changes, and with it the files that carry it (meta and the rung script), and the data
-# and assignment where a detection flipped.
+# and assignment where a detection flipped. Re-taken when the filter indices came to be drawn
+# from the Beta(0.5, 0.5) bin masses instead of uniformly (#133): every filter index and the
+# data change, and the rung scripts gained `--filter_proba_prior_parameters`.
 PRE_OUTSIDE_POOL_HASHES = {
     "dense": {
-        mass_spec.DATA_FILE: "acdb93a9b396ff61dec0fcc7feb6c9e2bfe1acb6f0e1a4ddc63e8184bb01efac",
-        mass_spec.ASSIGNMENT_FILE: "159f8eb907735d1b2be4caa027d4bfa03a3f5a91a6344ef89ce152defb487172",
-        scenario.SIMULATE_PARAMETERS: "0155d1d5ca8e7300d83ae36705c3f22a9ef7ed75321dcfa000dfadca073cf3b1",
-        "meta.json": "bf3099c448d2ccca777439bfb12b7467b440361cfd9bdcb2d3a32346d0aaab50",
-        "rung3_from_data_lm.sh": "0285582aeeb8d5c19da85b7b337fca68ceaf6c39f989151fdf3ac45fe0c86a59",
+        mass_spec.DATA_FILE: "cecaa87614e65c991b25abb893dca055fa486cd28096560ce6a8da9f7b6680cb",
+        mass_spec.ASSIGNMENT_FILE: "608df25eb524106aad7002f284d53d5a0fef36faa8a75f213528a69941c26798",
+        scenario.SIMULATE_PARAMETERS: "f12c228793e6077badfaab654d38f1f7d2ea33b66fbb47a49159693aef57adf1",
+        "meta.json": "d33f72d927aace2917cd77f421348bdcdfc7ba0857e97253b5301ecd766e42e8",
+        "rung3_from_data_lm.sh": "3d544b28d556f33b0244e8313359a3828358d5ddcd9ad9ab8cf86a9f92779670",
     },
     "sparse": {
-        mass_spec.DATA_FILE: "d488516230da1bbf6e4799671d353237e1c1201f30df347bbdc65f1411dd0218",
-        mass_spec.ASSIGNMENT_FILE: "f0034b0134fe1994e0d10e97288e534e2681b1afa87b434f9ec5926faeb406a3",
-        scenario.SIMULATE_PARAMETERS: "20c66ba7ee2165072155715f5de6d85a5f393f6455a2a582196b649f1268639b",
-        "meta.json": "e8dae8f5047922859af748c757e4828088cddd5759c80a042535b7277f5aa053",
-        "rung3_from_data_lm.sh": "084fb8df5c81ad288b82f46015596b29c3bc919beab612df4d713b07233d42fb",
+        mass_spec.DATA_FILE: "8d9a1bbb4039b8d01c36432058af015dc3f4ea190f3316d345054e433b58906d",
+        mass_spec.ASSIGNMENT_FILE: "e405c2bf0e72ae695bc5580e402b4f6ee0f49df8be4dd87c45c17fc4e8ee2cd3",
+        scenario.SIMULATE_PARAMETERS: "63f72082cbf305bef969864b6136c83babb441760012bd8aaf722ef754246c38",
+        "meta.json": "e28df4464dcb22958a9a1bfebda4465ea9a40756328b6d2f22f03311c2ece62c",
+        "rung3_from_data_lm.sh": "bdc847f5fe085115320a5109d98c5fccf0a9131eabe2b7c1ee799a67ce63e34b",
     },
 }
 
