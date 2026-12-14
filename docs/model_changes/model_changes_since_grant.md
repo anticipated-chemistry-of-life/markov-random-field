@@ -244,7 +244,7 @@ and $(1,1)$ for a species without runs. This pair is multiplied into the block u
 | Symbol | Code | Size | Prior / status |
 |---|---|---|---|
 | $A_{rf}$ | `TMassSpecRun::_current_assignments` | one per feature | latent. Metropolis–Hastings with five move types (to $U$, from $U$, swap, move to a free candidate, swap with $U$). `--ms_proba_move_to_unknown` $\beta$ (default 0.1) is the probability of proposing a return to $U$. Features are drawn at random; visiting them in order biases the stationary distribution (`msms_run.cpp`). Starts at $U$ |
-| $\eta_{km}$ | `filter_proba` | filters × molecule leaves, traced as `filter_proba_<filter>_<molecule leaf>` | bin-centre grid $(i+\tfrac12)/255$, $i\in\{0,\ldots,254\}$ (never 0 or 1), uniform prior, independent per element, every element starts at $i=127$, $p=\tfrac12$ |
+| $\eta_{km}$ | `filter_proba` | filters × molecule leaves, traced as `filter_proba_<filter>_<molecule leaf>` | bin-centre grid $(i+\tfrac12)/255$, $i\in\{0,\ldots,254\}$ (never 0 or 1), Beta(0.5, 0.5) prior as bin masses (U-shaped, `--filter_proba_prior_parameters`, ADR-0021), independent per element, every element starts at $i=127$, $p=\tfrac12$ |
 | $\kappa$ | `contamination_proba` | scalar | Beta(0.3, 5), starts at 0.001 |
 | $\rho$ | `--ms_unknown_rate` | scalar | **input**, not estimated (ADR-0018). Source: a fit on held-out ground truth, which is a lower bound |
 | $\tau$ | `--ms_outside_rate` | scalar | **input**, not estimated (ADR-0020). Required with `--ms_data`, no default, finite and $\ge 0$. Plug-in value from a pilot run, checked against $\{0.01, 0.1, 1\}$ |
@@ -289,7 +289,7 @@ Changes:
 
 - **Transform of paper counts.** The grant uses raw counts $P_m$, $Q_s$. The code switched to $\sqrt{\text{count}}$ (commit `1de0bd3`, 2025-11-24) and then to $\log(1+\text{count})$ (commit `6e58fe9`, 2026-05-27). A leaf with no papers has $R=0$, so its pairs are never reported.
 - **One $\gamma$ per tree.** This matches the grant's $\gamma_0,\gamma_1$. The grant's sentence "positive scalars $\gamma$ and $\delta$" is a typo. The independent Python reference simulates with one shared $\gamma$, which is a special case.
-- **Proper priors** (latest commits). $\gamma\sim\text{Gamma}(\text{shape},\text{rate})$, default Gamma(1,1), via `--gamma_prior_parameters`. A flat prior put infinite mass on the plateau where $R\approx1$ (above about $\gamma=10$), and with a free $Y$ the chain drifted there (#114). $\epsilon\sim\text{Beta}(a,b)$, default Beta(1,1), via `--epsilon_prior_parameters`. With a free $Y$, LOTUS alone does not separate $\epsilon$ from $\omega$, so the prior decides (#113).
+- **Proper priors** (latest commits). $\gamma\sim\text{Gamma}(\text{shape},\text{rate})$, default Gamma(1,1), via `--gamma_prior_parameters`. A flat prior put infinite mass on the plateau where $R\approx1$ (above about $\gamma=10$), and with a free $Y$ the chain drifted there (#114). $\epsilon\sim\text{Beta}(a,b)$, default Beta(1,1), via `--epsilon_prior_parameters`. With a free $Y$, LOTUS alone does not separate $\epsilon$ from $\omega$, so the prior decides (#113). $\eta_{km}\sim\text{Beta}(a,b)$ on the bin-centre grid, default Beta(0.5,0.5), via `--filter_proba_prior_parameters` (ADR-0021).
 - **No collapse.** The grant's $x(m,s)=\min(1,\sum\cdots)$ over extra dimensions, and the collapser that implemented it, were deleted (ADR-0005).
 
 ## 8. Simple error model (new)
@@ -347,3 +347,4 @@ The grant does not mention validation. The repository now has:
 | 0018 | 11-02 | **model (MS)** | Candidates by likelihood ratio, unknown weight $\rho\,n_f$ |
 | 0019 | 11-03 | sampler | Holding a variable conditions the block on it |
 | 0020 | 11-04 | **model (MS)** | Outside structures add $\tau\sum\Lambda_j$ to the unknown weight |
+| 0021 | 12-14 | **model (MS)** | Filter probability: U-shaped Beta bin-mass prior on a bin-centre grid |
