@@ -8,6 +8,7 @@
 #include "coretools/algorithms.h"
 #include "mass_spec/assignment_posterior.h"
 #include "mass_spec/block_pass.h"
+#include "mass_spec/filter_grid.h"
 #include "mass_spec/msms_run.h"
 #include "stattools/ParametersObservations/TParameter.h"
 #include "tree/TTree.h"
@@ -86,8 +87,8 @@ private:
 
 	/// The probability that a present molecule passes `filter`, in linear space.
 	[[nodiscard]] double _filter_probability(size_t filter, uint32_t molecule) const {
-		return LINEAR_SPACE_PROBA[_proba_to_pass_filter->value(
-		    _get_linear_index_filter_molecule_pair({filter, molecule}))];
+		return filter_grid::proba(_proba_to_pass_filter->value(
+		    _get_linear_index_filter_molecule_pair({filter, molecule})));
 	}
 
 	/// The whole mass-spec log-likelihood at `contamination`, given the current field, assignments

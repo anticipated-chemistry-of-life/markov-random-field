@@ -157,7 +157,7 @@ using SpecBinnedBranches =
 // tracking sizes a uint8_t counter to Type::max()+1 slots -- so max cannot reach 255.
 // TMSMSData's constructor caps it to MAX_FILTER_PROBABILITY_INDEX (254), which is why this is
 // UnsignedInt8WithMax rather than the fixed-range UnsignedInt8: exact probability 1.0 (index 255
-// of LINEAR_SPACE_PROBA) is not one of the 255 representable levels.
+// of filter_grid) is not one of the 255 representable levels.
 using PriorOnMassSpecFilter =
     stattools::prior::TUniformFixed<stattools::TParameterBase, TypeFilterProbability, 2>;
 using SpecMassSpecFilter =

@@ -5,6 +5,7 @@
 #include "constants.h"
 #include "coretools/Main/TError.h"
 #include "coretools/Main/TLog.h"
+#include "mass_spec/filter_grid.h"
 #include "mass_spec/mass_spec_file.h"
 #include "storages/storage_backend.h"
 #include <array>
@@ -160,10 +161,10 @@ double TMSMSData::ll_ratio_after_filter_move(size_t index) const {
 
 	const auto new_index = _proba_to_pass_filter->value(index);
 	const auto old_index = _proba_to_pass_filter->oldValue(index);
-	const auto new_p_pos = LOG_LINEAR_SPACE_PROBA[new_index];
-	const auto new_p_neg = LOG_LINEAR_SPACE_PROBA_REVERSED[new_index];
-	const auto old_p_pos = LOG_LINEAR_SPACE_PROBA[old_index];
-	const auto old_p_neg = LOG_LINEAR_SPACE_PROBA_REVERSED[old_index];
+	const auto new_p_pos = filter_grid::log_proba(new_index);
+	const auto new_p_neg = filter_grid::log_one_minus_proba(new_index);
+	const auto old_p_pos = filter_grid::log_proba(old_index);
+	const auto old_p_neg = filter_grid::log_one_minus_proba(old_index);
 
 	// Position 0 should be old, position 1 should be new
 	std::array<double, 2> log_lik{};
