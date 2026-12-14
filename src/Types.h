@@ -156,8 +156,8 @@ using SpecBinnedBranches =
 // stattools turns on automatic state-posterior tracking for any byte-domain parameter, and that
 // tracking sizes a uint8_t counter to Type::max()+1 slots -- so max cannot reach 255.
 // TMSMSData's constructor caps it to MAX_FILTER_PROBABILITY_INDEX (254), which is why this is
-// UnsignedInt8WithMax rather than the fixed-range UnsignedInt8: exact probability 1.0 (index 255
-// of filter_grid) is not one of the 255 representable levels.
+// UnsignedInt8WithMax rather than the fixed-range UnsignedInt8: index 255 is
+// past the end of filter_grid, whose 255 levels are the bin centres.
 using PriorOnMassSpecFilter =
     stattools::prior::TUniformFixed<stattools::TParameterBase, TypeFilterProbability, 2>;
 using SpecMassSpecFilter =

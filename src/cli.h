@@ -64,9 +64,9 @@ public:
 	/// (proposals keep being made but are never accepted).
 	static inline double LOG_NU_C_INIT_SD = 0.1;
 
-	/// the index of the probability to pass the MS filter. Actual probabilities are found in
-	/// constants.h
-	static inline size_t INDEX_PROBA_TO_PASS_MS_FILTER = 128;
+	/// the index of the probability to pass the MS filter; 127 is p = 0.5. Probabilities are in
+	/// mass_spec/filter_grid.h
+	static inline size_t INDEX_PROBA_TO_PASS_MS_FILTER = 127;
 
 	static inline double PROBA_OF_MS_CONTAMINATION = 0.001;
 

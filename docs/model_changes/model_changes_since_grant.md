@@ -244,7 +244,7 @@ and $(1,1)$ for a species without runs. This pair is multiplied into the block u
 | Symbol | Code | Size | Prior / status |
 |---|---|---|---|
 | $A_{rf}$ | `TMassSpecRun::_current_assignments` | one per feature | latent. Metropolis–Hastings with five move types (to $U$, from $U$, swap, move to a free candidate, swap with $U$). `--ms_proba_move_to_unknown` $\beta$ (default 0.1) is the probability of proposing a return to $U$. Features are drawn at random; visiting them in order biases the stationary distribution (`msms_run.cpp`). Starts at $U$ |
-| $\eta_{km}$ | `filter_proba` | filters × molecule leaves, traced as `filter_proba_<filter>_<molecule leaf>` | grid $i/255$, $i\in\{0,\ldots,254\}$, uniform prior, independent per element, every element starts at $128/255$ |
+| $\eta_{km}$ | `filter_proba` | filters × molecule leaves, traced as `filter_proba_<filter>_<molecule leaf>` | bin-centre grid $(i+\tfrac12)/255$, $i\in\{0,\ldots,254\}$ (never 0 or 1), uniform prior, independent per element, every element starts at $i=127$, $p=\tfrac12$ |
 | $\kappa$ | `contamination_proba` | scalar | Beta(0.3, 5), starts at 0.001 |
 | $\rho$ | `--ms_unknown_rate` | scalar | **input**, not estimated (ADR-0018). Source: a fit on held-out ground truth, which is a lower bound |
 | $\tau$ | `--ms_outside_rate` | scalar | **input**, not estimated (ADR-0020). Required with `--ms_data`, no default, finite and $\ge 0$. Plug-in value from a pilot run, checked against $\{0.01, 0.1, 1\}$ |

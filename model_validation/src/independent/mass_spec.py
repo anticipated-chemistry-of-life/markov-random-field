@@ -62,8 +62,9 @@ CONTAMINATION = 0.01
 OUTSIDE_FEATURE_RATIO = 2.0
 """Outside features per molecule feature, near the real export's ratio."""
 N_FILTER_LEVELS = 255
-"""Filter probabilities live on the byte grid `i / 255`, `i` in `0..254`: the C++
-caps the index at 254 (`MAX_FILTER_PROBABILITY_INDEX`), so exactly 1 is not a level."""
+"""Filter probabilities live on the byte grid `(i + 0.5) / 255`, `i` in `0..254`, the
+bin centres: the C++ caps the index at 254 (`MAX_FILTER_PROBABILITY_INDEX`), and the
+grid holds neither 0 nor 1."""
 FILTER = "positive"
 """The filter label of every run of a single-filter layout. The trace names its filter
 probabilities `filter_proba_<filter>_<molecule leaf>`."""
@@ -409,7 +410,7 @@ def simulate(
     filter_indices = rng.integers(0, N_FILTER_LEVELS, size=(len(filters), n_molecules))
     # [filter, species with runs, molecule leaf]
     p_detect = np.where(
-        field[species_with_runs], filter_indices[:, None, :] / 255.0, contamination
+        field[species_with_runs], (filter_indices[:, None, :] + 0.5) / 255.0, contamination
     )
     # Every species has the same runs under every filter. The mean over filters and species
     # is therefore the mean over runs.
@@ -669,7 +670,7 @@ def truth_values(truth: MassSpecTruth, molecules: TreeIndex) -> dict[str, object
     trace gives its parameters, filter-major as the C++ lays them out. `ms_unknown_rate`
     is the name of the C++ option rho is passed by, and `ms_lambda` has no C++
     counterpart. A filter probability is the byte index the C++ stores; the probability
-    is the index over 255.
+    is `(index + 0.5) / 255`.
     """
     values: dict[str, object] = {
         filter_parameter_name(filter_label, name): int(index)

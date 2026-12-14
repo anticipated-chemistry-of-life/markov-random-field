@@ -1003,7 +1003,7 @@ def test_rho_is_lambda_over_the_molecule_leaves_and_lambda_follows_the_true_fiel
     assert ((index >= 0) & (index <= 254) & (index == index.astype(int))).all()
 
     # Dense: every species leaf has runs, so every run's expectation counts.
-    expected = np.where(field, index / 255.0, kappa).sum(axis=1).mean()
+    expected = np.where(field, (index + 0.5) / 255.0, kappa).sum(axis=1).mean()
     assert values["ms_lambda"] == pytest.approx(expected)
     assert values["ms_unknown_rate"] == pytest.approx(
         values["ms_lambda"] / molecules.n_leaves
@@ -1097,7 +1097,7 @@ def test_the_two_filter_layout_draws_a_filter_probability_per_filter_and_molecul
     assert (index[0] != index[1]).any()
 
     kappa = values["contamination_proba"]
-    per_filter = [np.where(field, row / 255.0, kappa).sum(axis=1).mean() for row in index]
+    per_filter = [np.where(field, (row + 0.5) / 255.0, kappa).sum(axis=1).mean() for row in index]
     assert values["ms_lambda"] == pytest.approx(np.mean(per_filter))
 
 
@@ -1296,21 +1296,25 @@ def test_each_incorrect_density_type_has_its_own_name_that_the_other_families_gl
 # mass-spec files gained the `run` and `filter` columns (#125): without those two columns
 # the new files hash to the previous pins. Re-taken when the filter probabilities gained
 # the filter label in their names (#126): with `filter_proba_positive_` written back as
-# `filter_proba_`, the parameter files hash to the previous pins.
+# `filter_proba_`, the parameter files hash to the previous pins. Re-taken when a filter index
+# came to mean the bin centre `(i + 0.5) / 255` instead of `i / 255`: the indices drawn are the
+# same, but they detect molecules with other probabilities, so the lambda in the parameter
+# file changes, and with it the files that carry it (meta and the rung script), and the data
+# and assignment where a detection flipped.
 PRE_OUTSIDE_POOL_HASHES = {
     "dense": {
-        mass_spec.DATA_FILE: "a327db475175d2fd65041bf689d690fb1bdc66fac6633f159d7f5e9dc117d261",
-        mass_spec.ASSIGNMENT_FILE: "43c42f897a716b683a5d9e69fd80f8260c226baacb694e3466ee87394d37f197",
-        scenario.SIMULATE_PARAMETERS: "2122b86665a2051d917155ff3972dfcb20677c97d5f5d7f2bec69586162e6644",
-        "meta.json": "1055a7a7bd84ea176dbaf2c271ddd18b4a6df776449bc8ef7b29f85ab6d44742",
-        "rung3_from_data_lm.sh": "32f3d8bc1d2c399af1ea3452a2c95f4c53da028f57e182cdbdb3e9b49966851e",
+        mass_spec.DATA_FILE: "acdb93a9b396ff61dec0fcc7feb6c9e2bfe1acb6f0e1a4ddc63e8184bb01efac",
+        mass_spec.ASSIGNMENT_FILE: "159f8eb907735d1b2be4caa027d4bfa03a3f5a91a6344ef89ce152defb487172",
+        scenario.SIMULATE_PARAMETERS: "0155d1d5ca8e7300d83ae36705c3f22a9ef7ed75321dcfa000dfadca073cf3b1",
+        "meta.json": "bf3099c448d2ccca777439bfb12b7467b440361cfd9bdcb2d3a32346d0aaab50",
+        "rung3_from_data_lm.sh": "0285582aeeb8d5c19da85b7b337fca68ceaf6c39f989151fdf3ac45fe0c86a59",
     },
     "sparse": {
         mass_spec.DATA_FILE: "d488516230da1bbf6e4799671d353237e1c1201f30df347bbdc65f1411dd0218",
         mass_spec.ASSIGNMENT_FILE: "f0034b0134fe1994e0d10e97288e534e2681b1afa87b434f9ec5926faeb406a3",
-        scenario.SIMULATE_PARAMETERS: "be9ec86d5feff53117d7016c990d5765bcc5fe6279974f9fefff93c7d36a2900",
-        "meta.json": "3cdf2a2aa6d93bc95b0477dc3d5225ffe41ec0f58ebb453ff7f5667cb770970e",
-        "rung3_from_data_lm.sh": "9cc8695300ed65078bda2d0d32fd78ceec9c8a903c26068d6ac42863cdd3b25b",
+        scenario.SIMULATE_PARAMETERS: "20c66ba7ee2165072155715f5de6d85a5f393f6455a2a582196b649f1268639b",
+        "meta.json": "e8dae8f5047922859af748c757e4828088cddd5759c80a042535b7277f5aa053",
+        "rung3_from_data_lm.sh": "084fb8df5c81ad288b82f46015596b29c3bc919beab612df4d713b07233d42fb",
     },
 }
 
@@ -1406,7 +1410,7 @@ def test_the_parameters_file_holds_the_pool_and_the_rho_and_tau_the_model_is_exa
     index = np.array(
         [values[f"filter_proba_{mass_spec.FILTER}_{n}"] for n in molecules.leaf_names()]
     )
-    lam = np.where(field, index / 255.0, values["contamination_proba"]).sum(axis=1).mean()
+    lam = np.where(field, (index + 0.5) / 255.0, values["contamination_proba"]).sum(axis=1).mean()
     p_o = 2.0 * lam / pool
 
     assert values["ms_outside_pool"] == pool
