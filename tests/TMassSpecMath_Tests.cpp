@@ -112,24 +112,22 @@ struct TRandomFieldShape {
 	uint32_t seed;
 };
 
-/// A small random field with runs: several filters, several runs per species leaf, species leaves
-/// without runs, runs without features, and present cells anywhere, also in species without runs.
-struct TRandomField {
+/// A small random scenario: its runs, and the cells that are present. It has several filters,
+/// several runs per species leaf, species leaves without runs, runs without features, and present cells anywhere, also in species without runs.
+struct TRandomScenario {
 	coretools::TNestedVector<TMassSpecRun> runs_per_species;
 	std::vector<size_t> species_with_runs;
 	std::set<Cell> ones;
-	size_t species;
-	uint32_t molecules;
-	size_t filters;
+	TRandomFieldShape shape;
 };
 
 /// Species leaf 0 never gets runs and the last one always does, so every shape that has at least
 /// two species leaves covers both.
-TRandomField make_random_field(const TRandomFieldShape &shape) {
+TRandomScenario make_random_field(const TRandomFieldShape &shape) {
 	std::mt19937 gen(shape.seed);
 	const auto draw = [&](size_t n) { return static_cast<size_t>(gen() % n); };
 
-	TRandomField field{{}, {}, {}, shape.species, shape.molecules, shape.filters};
+	TRandomScenario field{{}, {}, {}, shape};
 	for (size_t species = 0; species < shape.species; ++species) {
 		const bool has_runs = species + 1 == shape.species || (species > 0 && draw(2) == 0);
 		std::vector<TMassSpecRun> runs;
@@ -179,8 +177,8 @@ TRandomField make_random_field(const TRandomFieldShape &shape) {
 	return field;
 }
 
-TFieldStorage make_field(const TRandomField &random, const std::set<Cell> &ones) {
-	TFieldStorage Y(1000, {random.species, random.molecules});
+TFieldStorage make_field(const TRandomScenario &random, const std::set<Cell> &ones) {
+	TFieldStorage Y(1000, {random.shape.species, random.shape.molecules});
 	for (const auto &[species, molecule] : ones) {
 		Y.insert_one(Y.get_linear_index_in_container_space({species, molecule}));
 	}
@@ -262,7 +260,7 @@ with_run_replaced(const coretools::TNestedVector<TMassSpecRun> &runs, size_t spe
 
 /// Calls `visit(species, run index, proposal, whole log likelihood after minus before)` for every
 /// proposal of every run with features.
-template<typename Visit> void for_every_proposal(const TRandomField &random, const TFieldStorage &Y, Visit visit) {
+template<typename Visit> void for_every_proposal(const TRandomScenario &random, const TFieldStorage &Y, Visit visit) {
 	const double before = mass_spec_math::log_likelihood(random.runs_per_species, Y,
 	                                                     bounded_filter_probability, CONTAMINATION);
 	for (const size_t species : random.species_with_runs) {
@@ -384,8 +382,8 @@ class TRandomFieldCrossCheck : public ::testing::TestWithParam<TRandomFieldShape
 
 TEST_P(TRandomFieldCrossCheck, cell_factor_is_the_change_in_the_whole_log_likelihood) {
 	const auto random = make_random_field(GetParam());
-	for (size_t species = 0; species < random.species; ++species) {
-		for (uint32_t molecule = 0; molecule < random.molecules; ++molecule) {
+	for (size_t species = 0; species < random.shape.species; ++species) {
+		for (uint32_t molecule = 0; molecule < random.shape.molecules; ++molecule) {
 			auto absent  = random.ones;
 			auto present = random.ones;
 			absent.erase({species, molecule});
@@ -412,8 +410,8 @@ TEST_P(TRandomFieldCrossCheck, filter_move_is_the_change_in_the_whole_log_likeli
 	                                                            std::log(1.0 - OLD_PROBABILITY)};
 	const mass_spec_math::TLogFilterProbability new_probability{std::log(NEW_PROBABILITY),
 	                                                            std::log(1.0 - NEW_PROBABILITY)};
-	for (size_t filter = 0; filter < random.filters; ++filter) {
-		for (uint32_t molecule = 0; molecule < random.molecules; ++molecule) {
+	for (size_t filter = 0; filter < random.shape.filters; ++filter) {
+		for (uint32_t molecule = 0; molecule < random.shape.molecules; ++molecule) {
 			const auto moved_to = [&](double probability) {
 				return [=](size_t f, uint32_t m) {
 					return f == filter && m == molecule ? probability

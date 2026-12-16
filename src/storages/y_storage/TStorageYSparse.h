@@ -64,12 +64,6 @@ public:
 	// -- State. The array answers all of it. An insert writes a whole new entry, counter included,
 	// -- which is what the dense field's insert does too.
 
-	/// The same conversion as `get_linear_index_in_container_space`, under the name production
-	/// reaches for it by (msms_data.cpp).
-	[[nodiscard]] size_t get_linear_index_in_Y_space(const IndexArray &multidim_index) const {
-		return get_linear_index_in_container_space(multidim_index);
-	}
-
 	// -- The posterior counter.
 
 	/// Counts every cell that is currently a one, on one iteration in `get_thinning_factor()`.

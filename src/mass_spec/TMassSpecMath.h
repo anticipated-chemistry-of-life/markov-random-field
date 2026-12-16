@@ -15,18 +15,18 @@
 // weight, relative to the feature's largest weight (ADR-0018). It does not read the field.
 //
 // Conditional on the assignments, the source is therefore per-cell shaped. A cell's factor is the
-// product over the species' runs of its detection term. The whole log-likelihood is the sum of
+// product over the species' runs of its detection term. The whole log likelihood is the sum of
 // every feature term and every detection term. The two agree exactly. A field draw that reads the
-// factor and a parameter move that reads the whole log-likelihood therefore score the same model.
+// factor and a parameter move that reads the whole log likelihood therefore score the same model.
 //
 // Both skip a run without features, see `contributes`. So does the filter-move log ratio, the
-// change of the whole log-likelihood when one filter probability moves, `filter_move_log_ratio`.
+// change of the whole log likelihood when one filter probability moves, `filter_move_log_ratio`.
 //
 // Nothing here is guarded by USE_MS_DATA. It compiles, and is unit-tested, in every build
 // configuration. The caller passes the filter probability as a callable
 // `(size_t filter, uint32_t molecule) -> double`, so nothing here reads a parameter. The filter
 // move takes the old and the new filter probability as `TLogFilterProbability` for the same
-// reason; nothing here knows how the probability is stored or binned.
+// reason. Nothing here knows how the probability is stored or binned.
 //
 
 #pragma once
@@ -68,9 +68,15 @@ namespace mass_spec_math {
 
 /// A filter probability `f` as the two logarithms the filter move reads: `log f` and `log(1 - f)`.
 struct TLogFilterProbability {
-	double log_pass;     ///< log f
-	double log_not_pass; ///< log(1 - f)
+	double log_f;           ///< log f
+	double log_one_minus_f; ///< log(1 - f)
 };
+
+/// Whether the cell (`species`, `molecule`) of the field is a one. A missing cell reads as 0.
+template<BinaryStorage Field>
+[[nodiscard]] bool is_present(const Field &Y, size_t species, size_t molecule) {
+	return Y.is_one(Y.get_linear_index_in_container_space({species, molecule}));
+}
 
 /// The empty-run rule: a run without features contributes no detection term and no feature term.
 [[nodiscard]] inline bool contributes(const TMassSpecRun &run) { return !run.empty(); }
@@ -93,7 +99,7 @@ per_cell_factor(coretools::TConstView<TMassSpecRun> runs, uint32_t molecule,
 	return factor;
 }
 
-/// The whole mass-spec log-likelihood: every feature term plus, for every run, the detection term
+/// The whole mass-spec log likelihood: every feature term plus, for every run, the detection term
 /// of every molecule leaf. `runs_per_species[s]` are the runs of species leaf `s`, and `Y` is laid
 /// out `{species leaf, molecule leaf}`.
 ///
@@ -124,7 +130,7 @@ template<BinaryStorage Field, typename FilterProbability>
 		if (runs.empty()) { continue; }
 		present.clear();
 		for (size_t m = 0; m < n_molecules; ++m) {
-			if (Y.is_one(Y.get_linear_index_in_container_space({species, m}))) {
+			if (is_present(Y, species, m)) {
 				present.push_back(static_cast<uint32_t>(m));
 			}
 		}
@@ -139,7 +145,7 @@ template<BinaryStorage Field, typename FilterProbability>
 				sum_log.add(feature_term(assignment));
 				if (assignment.is_unknown_molecule()) { continue; }
 				const uint32_t m = assignment.get_molecule_index();
-				if (Y.is_one(Y.get_linear_index_in_container_space({species, m}))) { continue; }
+				if (is_present(Y, species, m)) { continue; }
 				sum_log.add(detection_term(
 				    false, true, filter_probability(filter, m), contamination));
 				++n_scored;
@@ -156,11 +162,11 @@ template<BinaryStorage Field, typename FilterProbability>
 	return sum_log.getSum() + bulk_log;
 }
 
-/// The change of the whole log-likelihood when the filter probability of (`filter`, `molecule`)
+/// The change of the whole log likelihood when the filter probability of (`filter`, `molecule`)
 /// moves from `old_probability` to `new_probability`: `log L(new) - log L(old)`.
 ///
-/// The filter probability enters only where the molecule is present, in every run of this filter,
-/// so the answer visits only the species leaves in `species_with_runs` and reads one cell of each.
+/// The filter probability enters only where the molecule is present, in every run of this filter.
+/// So the answer visits only the species leaves in `species_with_runs` and reads one cell of each.
 /// A present cell adds `log f` to the run when the molecule is detected and `log(1 - f)` when not.
 /// Both sums are kept apart and subtracted at the end. A run without features is skipped, see
 /// `contributes`. No logarithm is computed here.
@@ -173,32 +179,30 @@ template<BinaryStorage Field>
 	double log_old = 0.0;
 	double log_new = 0.0;
 	for (const size_t species : species_with_runs) {
-		// a missing cell reads as 0, so a direct point lookup covers both cases
-		if (!Y.is_one(Y.get_linear_index_in_container_space({species, molecule}))) { continue; }
+		if (!is_present(Y, species, molecule)) { continue; }
 		for (const auto &run : runs_per_species.at(species)) {
 			if (!contributes(run) || run.filter_index() != filter) { continue; }
 			if (run.is_detected(molecule)) {
-				log_new += new_probability.log_pass;
-				log_old += old_probability.log_pass;
+				log_new += new_probability.log_f;
+				log_old += old_probability.log_f;
 			} else {
-				log_new += new_probability.log_not_pass;
-				log_old += old_probability.log_not_pass;
+				log_new += new_probability.log_one_minus_f;
+				log_old += old_probability.log_one_minus_f;
 			}
 		}
 	}
 	return log_new - log_old;
 }
 
-/// The change of the whole log-likelihood when `run`, a run of species leaf `species`, takes the
+/// The change of the whole log likelihood when `run`, a run of species leaf `species`, takes the
 /// assignment move `move`: `log L(new) - log L(old)`.
 ///
 /// Two things change. The feature terms of the touched features (one or two) move to their new
 /// bins. And a real molecule that leaves the run's assignments, or arrives in them, flips its
 /// detected state, which changes its detection term. The molecules that leave are netted against
-/// those that arrive, and a molecule on both sides cancels: both swap types cancel completely, a
-/// plain Swap because each molecule stays assigned, just to the other feature, and a
-/// SwapWithUnknown because the molecule that changes hands leaves the other feature and arrives at
-/// this one in the same move. A run without features contributes nothing, see `contributes`.
+/// those that arrive. A molecule on both sides cancels. Both swap types cancel completely. In a
+/// plain Swap, each molecule stays assigned, just to the other feature. In a SwapWithUnknown, the
+/// molecule that changes hands leaves the other feature and arrives at this one in the same move. A run without features contributes nothing, see `contributes`.
 /// `filter_probability` is the callable `(filter, molecule) -> f`. Y is read at the cell of
 /// (`species`, molecule) only.
 template<BinaryStorage Field, typename FilterProbability>
@@ -246,7 +250,7 @@ template<BinaryStorage Field, typename FilterProbability>
 		return false;
 	};
 	auto present = [&](uint32_t molecule) {
-		return Y.is_one(Y.get_linear_index_in_container_space({species, static_cast<size_t>(molecule)}));
+		return is_present(Y, species, molecule);
 	};
 
 	// molecules that were assigned and now are not: detected 1 -> 0
