@@ -8,10 +8,10 @@
 #include "coretools/Types/TStringHash.h"
 #include "coretools/Types/commonWeakTypes.h"
 #include "coretools/Types/probability.h"
+#include "mass_spec/filter_prior.h"
 #include "stattools/ParametersObservations/TObservation.h"
 #include "stattools/ParametersObservations/TParameter.h"
 #include "stattools/ParametersObservations/spec.h"
-#include "mass_spec/filter_prior.h"
 #include "stattools/Priors/TBetaFixed.h"
 #include "stattools/Priors/TExponentialFixed.h"
 #include "stattools/Priors/TGammaFixed.h"
@@ -159,8 +159,7 @@ using SpecBinnedBranches =
 // TMSMSData's constructor caps it to MAX_FILTER_PROBABILITY_INDEX (254), which is why this is
 // UnsignedInt8WithMax rather than the fixed-range UnsignedInt8. Index 255 is not a level of
 // filter_grid.
-using PriorOnMassSpecFilter =
-    TBinnedBetaFixed<stattools::TParameterBase, TypeFilterProbability, 2>;
+using PriorOnMassSpecFilter = TBinnedBetaFixed<stattools::TParameterBase, TypeFilterProbability, 2>;
 using SpecMassSpecFilter =
     stattools::ParamSpec<TypeFilterProbability, stattools::Hash<coretools::toHash("filter_proba")>,
 	                     PriorOnMassSpecFilter, stattools::NumDim<2>>;

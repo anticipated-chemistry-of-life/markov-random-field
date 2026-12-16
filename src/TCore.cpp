@@ -93,7 +93,7 @@ TModel::TModel(size_t n_iterations, const std::string &prefix, bool simulate)
       ,
       _gamma("gamma", &_prior_on_gamma, {_prefix, ProgramOptions::GAMMA_PRIOR_PARAMETERS}),
       _error_rate("epsilon", &_prior_on_error_rate,
-                  {_prefix, ProgramOptions::EPSILON_PRIOR_PARAMETERS})
+	              {_prefix, ProgramOptions::EPSILON_PRIOR_PARAMETERS})
 #endif
 #ifdef USE_SIMPLE_ERROR_MODEL
       ,
@@ -102,7 +102,7 @@ TModel::TModel(size_t n_iterations, const std::string &prefix, bool simulate)
 #ifdef USE_MS_DATA
       ,
       _mass_spec_filters("filter_proba", &_prior_on_mass_spec_filter,
-	                       {_prefix, ProgramOptions::FILTER_PROBA_PRIOR_PARAMETERS}),
+	                     {_prefix, ProgramOptions::FILTER_PROBA_PRIOR_PARAMETERS}),
       _contamination_proba("contamination_proba", &_prior_contamination_proba,
 	                       {_prefix, ProgramOptions::FIXED_PRIOR_ON_MASS_SPEC_CONTAMINATION_PROBA})
 #endif

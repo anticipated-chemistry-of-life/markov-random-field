@@ -1,5 +1,5 @@
-#include "mass_spec/filter_grid.h"
 #include "coretools/Main/TError.h"
+#include "mass_spec/filter_grid.h"
 #include "gtest/gtest.h"
 #include <algorithm>
 #include <cmath>
@@ -51,8 +51,8 @@ double sum_of(const std::array<double, filter_grid::N_ENTRIES> &masses) {
 }
 
 TEST(FilterGridBetaPrior, the_masses_sum_to_one) {
-	for (const auto &[a, b] : {Pair{0.5, 0.5}, Pair{0.2, 0.2}, Pair{1.0, 1.0}, Pair{0.3, 2.0},
-	                           Pair{2.0, 5.0}}) {
+	for (const auto &[a, b] :
+	     {Pair{0.5, 0.5}, Pair{0.2, 0.2}, Pair{1.0, 1.0}, Pair{0.3, 2.0}, Pair{2.0, 5.0}}) {
 		EXPECT_NEAR(sum_of(filter_grid::beta_bin_masses(a, b)), 1.0, 1e-7) << a << "," << b;
 	}
 }
@@ -75,7 +75,9 @@ TEST(FilterGridBetaPrior, a_uniform_beta_gives_every_bin_the_same_mass) {
 TEST(FilterGridBetaPrior, the_log_masses_are_the_logs_of_the_masses) {
 	const auto masses = filter_grid::beta_bin_masses(0.4, 1.5);
 	const auto logs   = filter_grid::beta_log_bin_masses(0.4, 1.5);
-	for (std::size_t i = 0; i < masses.size(); ++i) { EXPECT_DOUBLE_EQ(logs[i], std::log(masses[i])); }
+	for (std::size_t i = 0; i < masses.size(); ++i) {
+		EXPECT_DOUBLE_EQ(logs[i], std::log(masses[i]));
+	}
 }
 
 // Reference values: scipy.special.betainc(a, b, 1/255) for the first bin, and
@@ -103,8 +105,8 @@ TEST(FilterGridBetaPrior, a_u_shaped_beta_puts_the_mass_at_the_ends) {
 		const auto m = filter_grid::beta_bin_masses(a, b);
 		// The mode of a U shape is at one end and the antimode inside; masses fall from the ends
 		// to the antimode (a < b: the antimode is left of the middle).
-		const std::size_t anti = static_cast<std::size_t>(
-		    std::min_element(m.begin(), m.end()) - m.begin());
+		const std::size_t anti =
+		    static_cast<std::size_t>(std::min_element(m.begin(), m.end()) - m.begin());
 		EXPECT_GT(anti, 0u);
 		EXPECT_LT(anti, m.size() - 1);
 		for (std::size_t i = 0; i < anti; ++i) { EXPECT_GT(m[i], m[i + 1]) << a << "," << b << i; }
@@ -123,7 +125,8 @@ TEST(FilterGridBetaPrior, invalid_parameters_are_rejected) {
 		    << a << "," << b;
 	}
 	for (const char *text : {"0,1", "1,0", "-1,1", "nan,1", "1,inf", "1", "1,2,3", "x,1"}) {
-		EXPECT_THROW((void)filter_grid::parse_beta_parameters(text), coretools::err::TError) << text;
+		EXPECT_THROW((void)filter_grid::parse_beta_parameters(text), coretools::err::TError)
+		    << text;
 	}
 	const auto [a, b] = filter_grid::parse_beta_parameters("0.2,3");
 	EXPECT_EQ(a, 0.2);

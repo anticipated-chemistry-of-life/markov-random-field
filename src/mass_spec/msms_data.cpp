@@ -265,8 +265,8 @@ double TMSMSData::calculate_LL_ratio_for_assignment_move(size_t species_idx,
 	for (size_t k = 0; k < n_added; ++k) {
 		const uint32_t m = added[k];
 		if (contains(removed, n_removed, m)) { continue; }
-		const bool y        = y_present(m);
-		const double filt   = filter_prob(m);
+		const bool y      = y_present(m);
+		const double filt = filter_prob(m);
 		p_old.add(TMassSpecRun::probability_of_assignment(y, false, filt, cont));
 		p_new.add(TMassSpecRun::probability_of_assignment(y, true, filt, cont));
 	}

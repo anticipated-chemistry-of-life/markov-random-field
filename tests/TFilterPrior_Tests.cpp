@@ -1,8 +1,8 @@
-#include "mass_spec/filter_prior.h"
 #include "coretools/Main/TRandomGenerator.h"
 #include "coretools/Types/TStringHash.h"
 #include "coretools/Types/commonWeakTypes.h"
 #include "mass_spec/filter_grid.h"
+#include "mass_spec/filter_prior.h"
 #include "stattools/ParametersObservations/TObservationBase.h"
 #include "stattools/ParametersObservations/TParameterBase.h"
 #include "gtest/gtest.h"
@@ -14,8 +14,8 @@
 namespace {
 
 // The filter index type with its own max, as TMSMSData sets it, so no other test sees the cap.
-using Index = coretools::UnsignedInt8WithMax<coretools::toHash("filter_prior_test")>;
-using Prior = TBinnedBetaFixed<stattools::TParameterBase, Index, 2>;
+using Index   = coretools::UnsignedInt8WithMax<coretools::toHash("filter_prior_test")>;
+using Prior   = TBinnedBetaFixed<stattools::TParameterBase, Index, 2>;
 using Storage = coretools::TMultiDimensionalStorage<stattools::TValueUpdated<Index>, 2>;
 
 /// The node below the prior. The prior reads only `hasFixedInitialValue()` from it.
@@ -54,8 +54,7 @@ TEST_F(TFilterPrior, the_log_density_is_the_log_bin_mass) {
 	for (size_t i = 0; i < 4; ++i) { data[i].initBoth(Index(indices[i])); }
 	for (size_t i = 0; i < 4; ++i) {
 		EXPECT_DOUBLE_EQ(prior.getLogDensity(data, i), logs[indices[i]]) << int(indices[i]);
-		EXPECT_DOUBLE_EQ(prior.getDensity(data, i), std::exp(logs[indices[i]]))
-		    << int(indices[i]);
+		EXPECT_DOUBLE_EQ(prior.getDensity(data, i), std::exp(logs[indices[i]])) << int(indices[i]);
 	}
 }
 
