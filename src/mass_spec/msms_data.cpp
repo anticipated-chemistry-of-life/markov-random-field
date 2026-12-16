@@ -5,6 +5,7 @@
 #include "constants.h"
 #include "coretools/Main/TError.h"
 #include "coretools/Main/TLog.h"
+#include "mass_spec/TMassSpecMath.h"
 #include "mass_spec/filter_grid.h"
 #include "mass_spec/mass_spec_file.h"
 #include "storages/storage_backend.h"
@@ -161,117 +162,22 @@ double TMSMSData::ll_ratio_after_filter_move(size_t index) const {
 
 	const auto new_index = _proba_to_pass_filter->value(index);
 	const auto old_index = _proba_to_pass_filter->oldValue(index);
-	const auto new_p_pos = filter_grid::log_proba(new_index);
-	const auto new_p_neg = filter_grid::log_one_minus_proba(new_index);
-	const auto old_p_pos = filter_grid::log_proba(old_index);
-	const auto old_p_neg = filter_grid::log_one_minus_proba(old_index);
-
-	// Position 0 should be old, position 1 should be new
-	std::array<double, 2> log_lik{};
-
-	// avoid heap allocation by using a local index array
-	IndexArray index_in_Y_space    = {0, molecule_idx};
-	const TFieldStorage &y_storage = _markov_field.get_Y_matrix();
-	for (const size_t species_idx : _species_with_ms_data) {
-		index_in_Y_space[0] = species_idx;
-
-		// a missing cell reads as 0, so a direct point lookup covers both cases
-		const bool y = y_storage.is_one(index_in_Y_space);
-		// filter only enters the likelihood when the molecule is present
-		if (!y) { continue; }
-		for (const auto &run : get_ms_data_for_species(species_idx)) {
-			if (run.filter_index() != filter_index) { continue; } // not this extraction
-			const bool ms = run.is_detected(molecule_idx);
-			if (ms) {
-				log_lik[1] += new_p_pos;
-				log_lik[0] += old_p_pos;
-			} else {
-				log_lik[1] += new_p_neg;
-				log_lik[0] += old_p_neg;
-			}
-		}
-	}
-	return log_lik[1] - log_lik[0];
+	const mass_spec_math::TLogFilterProbability new_probability{
+	    filter_grid::log_proba(new_index), filter_grid::log_one_minus_proba(new_index)};
+	const mass_spec_math::TLogFilterProbability old_probability{
+	    filter_grid::log_proba(old_index), filter_grid::log_one_minus_proba(old_index)};
+	return mass_spec_math::filter_move_log_ratio(
+	    _msms_data, _species_with_ms_data, _markov_field.get_Y_matrix(), filter_index,
+	    static_cast<uint32_t>(molecule_idx), old_probability, new_probability);
 }
 
 double TMSMSData::calculate_LL_ratio_for_assignment_move(size_t species_idx,
                                                          const TMassSpecRun &run,
                                                          const TAssignmentProposal &move) const {
-	if (!move.is_valid()) {
-		throw coretools::TDevError(
-		    "Move is invalid and should have been handeled before calling this method");
-	}
-
-	// accumulate probabilities (TSumLogProbability::add takes a probability; getSum returns its
-	// log).
-	coretools::TSumLogProbability p_new{};
-	coretools::TSumLogProbability p_old{};
-
-	// --- feature term: the binned weight of the assigned molecule; the unknown
-	// molecule's bin lives in the same assignment, so it reads the same way. ---
-	p_old.add(mass_spec_math::feature_term(move.old_a));
-	p_new.add(mass_spec_math::feature_term(move.new_a));
-	if (move.touches_two_features()) {
-		p_old.add(mass_spec_math::feature_term(move.old_b));
-		p_new.add(mass_spec_math::feature_term(move.new_b));
-	}
-
-	// --- filter / contamination term: only real molecules whose "is assigned" status flips matter.
-	// Net the real molecules leaving (old assignments) against those arriving (new assignments);
-	// any molecule present in both cancels and contributes nothing. Both swap types cancel
-	// completely: a plain Swap because each molecule stays assigned, just to the other feature, and
-	// a SwapWithUnknown because the molecule that changes hands leaves the other feature and
-	// arrives at this one in the same move. ---
-	std::array<uint32_t, 2> removed{};
-	std::array<uint32_t, 2> added{};
-	size_t n_removed = 0;
-	size_t n_added   = 0;
-	auto push_real   = [](std::array<uint32_t, 2> &out, size_t &n, const TFeatureLikelihood &a) {
-		if (!a.is_unknown_molecule()) { out[n++] = a.get_molecule_index(); }
-	};
-	push_real(removed, n_removed, move.old_a);
-	push_real(added, n_added, move.new_a);
-	if (move.touches_two_features()) {
-		push_real(removed, n_removed, move.old_b);
-		push_real(added, n_added, move.new_b);
-	}
-	auto contains = [](const std::array<uint32_t, 2> &arr, size_t n, uint32_t m) {
-		for (size_t k = 0; k < n; ++k) {
-			if (arr[k] == m) { return true; }
-		}
-		return false;
-	};
-
-	const double cont              = (double)_proba_contamination->value();
-	const TFieldStorage &y_storage = _markov_field.get_Y_matrix();
-	auto y_present                 = [&](uint32_t molecule_idx) {
-		return y_storage.is_one(
-		    y_storage.get_linear_index_in_Y_space({species_idx, (size_t)molecule_idx}));
-	};
-	auto filter_prob = [&](uint32_t molecule_idx) {
-		return _filter_probability(run.filter_index(), molecule_idx);
-	};
-
-	// molecules that were assigned and now are not: ms 1 -> 0
-	for (size_t k = 0; k < n_removed; ++k) {
-		const uint32_t m = removed[k];
-		if (contains(added, n_added, m)) { continue; }
-		const bool y      = y_present(m);
-		const double filt = filter_prob(m);
-		p_old.add(TMassSpecRun::probability_of_assignment(y, true, filt, cont));
-		p_new.add(TMassSpecRun::probability_of_assignment(y, false, filt, cont));
-	}
-	// molecules that were not assigned and now are: ms 0 -> 1
-	for (size_t k = 0; k < n_added; ++k) {
-		const uint32_t m = added[k];
-		if (contains(removed, n_removed, m)) { continue; }
-		const bool y        = y_present(m);
-		const double filt   = filter_prob(m);
-		p_old.add(TMassSpecRun::probability_of_assignment(y, false, filt, cont));
-		p_new.add(TMassSpecRun::probability_of_assignment(y, true, filt, cont));
-	}
-
-	return p_new.getSum() - p_old.getSum();
+	return mass_spec_math::assignment_move_log_ratio(
+	    run, species_idx, _markov_field.get_Y_matrix(), move,
+	    [this](size_t filter, uint32_t molecule) { return _filter_probability(filter, molecule); },
+	    static_cast<double>(_proba_contamination->value()));
 }
 
 double TMSMSData::_log_likelihood(double contamination) const {

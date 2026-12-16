@@ -231,23 +231,6 @@ public:
 		       TFeatureLikelihood::get_unknown_molecule_index();
 	}
 
-	/// Calculates the probability if a molecule is assigned to a feature based on the
-	/// observed MS/MS data and the model's probability estimates.
-	/// If the current state in Y for a molecule-species pair is 1 it will check if the
-	/// molecule is assigned to the feature and return the corresponding probability.
-	///
-	/// This value will then be multiplied by the likelihood of the molecule being present
-	/// in the feature to get the final probability.
-	/// TMassSpecRun — pure: caller passes the filter prob (for this molecule) and contamination
-	[[nodiscard]] static inline double probability_of_assignment(bool y, bool ms,
-	                                                             double proba_to_pass_filter,
-	                                                             double proba_contamination) {
-		if (y && ms) { return proba_to_pass_filter; }        // present & detected -> passed filter
-		if (y && !ms) { return 1.0 - proba_to_pass_filter; } // present & not detected
-		if (!y && ms) { return proba_contamination; }        // absent  & detected -> contamination
-		return 1.0 - proba_contamination;                    // absent  & not detected
-	}
-
 	/// Whether some feature of this run is currently assigned to `molecule_idx`, i.e. whether the
 	/// molecule is detected in this run. O(1), and correct after every write to the assignments.
 	[[nodiscard]] bool is_detected(uint32_t molecule_idx) const {
