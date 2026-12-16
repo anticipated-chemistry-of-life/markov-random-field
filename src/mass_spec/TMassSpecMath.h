@@ -130,9 +130,7 @@ template<BinaryStorage Field, typename FilterProbability>
 		if (runs.empty()) { continue; }
 		present.clear();
 		for (size_t m = 0; m < n_molecules; ++m) {
-			if (is_present(Y, species, m)) {
-				present.push_back(static_cast<uint32_t>(m));
-			}
+			if (is_present(Y, species, m)) { present.push_back(static_cast<uint32_t>(m)); }
 		}
 		for (const auto &run : runs) {
 			if (!contributes(run)) { continue; }
@@ -146,14 +144,14 @@ template<BinaryStorage Field, typename FilterProbability>
 				if (assignment.is_unknown_molecule()) { continue; }
 				const uint32_t m = assignment.get_molecule_index();
 				if (is_present(Y, species, m)) { continue; }
-				sum_log.add(detection_term(
-				    false, true, filter_probability(filter, m), contamination));
+				sum_log.add(
+				    detection_term(false, true, filter_probability(filter, m), contamination));
 				++n_scored;
 			}
 			// the present molecules, detected or not
 			for (const uint32_t m : present) {
-				sum_log.add(detection_term(
-				    true, run.is_detected(m), filter_probability(filter, m), contamination));
+				sum_log.add(detection_term(true, run.is_detected(m), filter_probability(filter, m),
+				                           contamination));
 				++n_scored;
 			}
 			bulk_log += static_cast<double>(n_molecules - n_scored) * log_absent_not_detected;
@@ -168,14 +166,14 @@ template<BinaryStorage Field, typename FilterProbability>
 /// The filter probability enters only where the molecule is present, in every run of this filter.
 /// So the answer visits only the species leaves in `species_with_runs` and reads one cell of each.
 /// A present cell adds `log f` to the run when the molecule is detected and `log(1 - f)` when not.
-/// Both sums are kept apart and subtracted at the end. A run without features is skipped, see
-/// `contributes`. No logarithm is computed here.
+/// The function keeps the two sums apart and subtracts them at the end. It skips a run without
+/// features, see `contributes`. It computes no logarithm.
 template<BinaryStorage Field>
-[[nodiscard]] double filter_move_log_ratio(const coretools::TNestedVector<TMassSpecRun> &runs_per_species,
-                                           std::span<const size_t> species_with_runs, const Field &Y,
-                                           size_t filter, uint32_t molecule,
-                                           const TLogFilterProbability &old_probability,
-                                           const TLogFilterProbability &new_probability) {
+[[nodiscard]] double
+filter_move_log_ratio(const coretools::TNestedVector<TMassSpecRun> &runs_per_species,
+                      std::span<const size_t> species_with_runs, const Field &Y, size_t filter,
+                      uint32_t molecule, const TLogFilterProbability &old_probability,
+                      const TLogFilterProbability &new_probability) {
 	double log_old = 0.0;
 	double log_new = 0.0;
 	for (const size_t species : species_with_runs) {
@@ -202,12 +200,13 @@ template<BinaryStorage Field>
 /// detected state, which changes its detection term. The molecules that leave are netted against
 /// those that arrive. A molecule on both sides cancels. Both swap types cancel completely. In a
 /// plain Swap, each molecule stays assigned, just to the other feature. In a SwapWithUnknown, the
-/// molecule that changes hands leaves the other feature and arrives at this one in the same move. A run without features contributes nothing, see `contributes`.
-/// `filter_probability` is the callable `(filter, molecule) -> f`. Y is read at the cell of
+/// molecule that changes hands leaves the other feature and arrives at this one in the same move. A
+/// run without features contributes nothing, see `contributes`. `filter_probability` is the
+/// callable `(filter, molecule) -> f`. Y is read at the cell of
 /// (`species`, molecule) only.
 template<BinaryStorage Field, typename FilterProbability>
-[[nodiscard]] double assignment_move_log_ratio(const TMassSpecRun &run, size_t species, const Field &Y,
-                                               const TAssignmentProposal &move,
+[[nodiscard]] double assignment_move_log_ratio(const TMassSpecRun &run, size_t species,
+                                               const Field &Y, const TAssignmentProposal &move,
                                                const FilterProbability &filter_probability,
                                                double contamination) {
 	if (!move.is_valid()) {
@@ -249,15 +248,12 @@ template<BinaryStorage Field, typename FilterProbability>
 		}
 		return false;
 	};
-	auto present = [&](uint32_t molecule) {
-		return is_present(Y, species, molecule);
-	};
 
 	// molecules that were assigned and now are not: detected 1 -> 0
 	for (size_t k = 0; k < n_removed; ++k) {
 		const uint32_t m = removed[k];
 		if (contains(added, n_added, m)) { continue; }
-		const bool y      = present(m);
+		const bool y      = is_present(Y, species, m);
 		const double filt = filter_probability(run.filter_index(), m);
 		p_old.add(detection_term(y, true, filt, contamination));
 		p_new.add(detection_term(y, false, filt, contamination));
@@ -266,7 +262,7 @@ template<BinaryStorage Field, typename FilterProbability>
 	for (size_t k = 0; k < n_added; ++k) {
 		const uint32_t m = added[k];
 		if (contains(removed, n_removed, m)) { continue; }
-		const bool y      = present(m);
+		const bool y      = is_present(Y, species, m);
 		const double filt = filter_probability(run.filter_index(), m);
 		p_old.add(detection_term(y, false, filt, contamination));
 		p_new.add(detection_term(y, true, filt, contamination));

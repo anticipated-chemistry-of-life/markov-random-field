@@ -166,10 +166,9 @@ double TMSMSData::ll_ratio_after_filter_move(size_t index) const {
 	    filter_grid::log_proba(new_index), filter_grid::log_one_minus_proba(new_index)};
 	const mass_spec_math::TLogFilterProbability old_probability{
 	    filter_grid::log_proba(old_index), filter_grid::log_one_minus_proba(old_index)};
-	return mass_spec_math::filter_move_log_ratio(_msms_data, _species_with_ms_data,
-	                                             _markov_field.get_Y_matrix(), filter_index,
-	                                             static_cast<uint32_t>(molecule_idx), old_probability,
-	                                             new_probability);
+	return mass_spec_math::filter_move_log_ratio(
+	    _msms_data, _species_with_ms_data, _markov_field.get_Y_matrix(), filter_index,
+	    static_cast<uint32_t>(molecule_idx), old_probability, new_probability);
 }
 
 double TMSMSData::calculate_LL_ratio_for_assignment_move(size_t species_idx,

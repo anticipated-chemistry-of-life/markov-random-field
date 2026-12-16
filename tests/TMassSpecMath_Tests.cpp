@@ -8,8 +8,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <random>
 #include <optional>
+#include <random>
 #include <set>
 #include <utility>
 #include <vector>
@@ -113,7 +113,8 @@ struct TRandomFieldShape {
 };
 
 /// A small random scenario: its runs, and the cells that are present. It has several filters,
-/// several runs per species leaf, species leaves without runs, runs without features, and present cells anywhere, also in species without runs.
+/// several runs per species leaf, species leaves without runs, runs without features, and present
+/// cells anywhere, also in species without runs.
 struct TRandomScenario {
 	coretools::TNestedVector<TMassSpecRun> runs_per_species;
 	std::vector<size_t> species_with_runs;
@@ -233,10 +234,12 @@ std::vector<TAssignmentProposal> all_proposals(const TMassSpecRun &run) {
 				proposals.push_back(p);
 				continue;
 			}
-			const auto other_takes = run.is_molecule_in_feature(*holder, current.get_molecule_index());
+			const auto other_takes =
+			    run.is_molecule_in_feature(*holder, current.get_molecule_index());
 			if (!other_takes.found) { continue; }
-			p.type  = AssignmentMoveType::Swap;
-			p.new_b = TFeatureLikelihood(current.get_molecule_index(), *other_takes.binned_likelihood);
+			p.type = AssignmentMoveType::Swap;
+			p.new_b =
+			    TFeatureLikelihood(current.get_molecule_index(), *other_takes.binned_likelihood);
 			proposals.push_back(p);
 		}
 	}
@@ -260,7 +263,8 @@ with_run_replaced(const coretools::TNestedVector<TMassSpecRun> &runs, size_t spe
 
 /// Calls `visit(species, run index, proposal, whole log likelihood after minus before)` for every
 /// proposal of every run with features.
-template<typename Visit> void for_every_proposal(const TRandomScenario &random, const TFieldStorage &Y, Visit visit) {
+template<typename Visit>
+void for_every_proposal(const TRandomScenario &random, const TFieldStorage &Y, Visit visit) {
 	const double before = mass_spec_math::log_likelihood(random.runs_per_species, Y,
 	                                                     bounded_filter_probability, CONTAMINATION);
 	for (const size_t species : random.species_with_runs) {
@@ -280,10 +284,9 @@ template<typename Visit> void for_every_proposal(const TRandomScenario &random, 
 
 /// The shapes of the cross-check: all with at least two filters and a species leaf without runs.
 const std::vector<TRandomFieldShape> RANDOM_FIELD_SHAPES = {
-    {3, 6, 2, 3, 1},  {4, 8, 2, 4, 2},  {5, 10, 3, 3, 3},  {6, 7, 4, 5, 4},
-    {4, 12, 3, 6, 5}, {8, 9, 2, 4, 6},  {5, 5, 5, 3, 7},   {7, 11, 3, 5, 8},
-    {4, 3, 2, 5, 9},  {5, 4, 2, 6, 10}, {6, 3, 3, 4, 11},
-    {6, 4, 2, 5, 12}, {8, 3, 2, 6, 13}, {7, 5, 3, 5, 14}, {9, 4, 2, 6, 15},
+    {3, 6, 2, 3, 1},  {4, 8, 2, 4, 2},  {5, 10, 3, 3, 3}, {6, 7, 4, 5, 4},  {4, 12, 3, 6, 5},
+    {8, 9, 2, 4, 6},  {5, 5, 5, 3, 7},  {7, 11, 3, 5, 8}, {4, 3, 2, 5, 9},  {5, 4, 2, 6, 10},
+    {6, 3, 3, 4, 11}, {6, 4, 2, 5, 12}, {8, 3, 2, 6, 13}, {7, 5, 3, 5, 14}, {9, 4, 2, 6, 15},
 };
 
 } // namespace
@@ -390,11 +393,12 @@ TEST_P(TRandomFieldCrossCheck, cell_factor_is_the_change_in_the_whole_log_likeli
 			present.insert({species, molecule});
 			const double change =
 			    mass_spec_math::log_likelihood(random.runs_per_species, make_field(random, present),
-			                                   bounded_filter_probability, CONTAMINATION) -
+				                               bounded_filter_probability, CONTAMINATION) -
 			    mass_spec_math::log_likelihood(random.runs_per_species, make_field(random, absent),
-			                                   bounded_filter_probability, CONTAMINATION);
-			const auto factor = mass_spec_math::per_cell_factor(
-			    random.runs_per_species.at(species), molecule, bounded_filter_probability, CONTAMINATION);
+				                               bounded_filter_probability, CONTAMINATION);
+			const auto factor =
+			    mass_spec_math::per_cell_factor(random.runs_per_species.at(species), molecule,
+				                                bounded_filter_probability, CONTAMINATION);
 			EXPECT_NEAR(std::log(factor[1]) - std::log(factor[0]), change, 1e-10)
 			    << "cell (" << species << ", " << molecule << ")";
 		}
@@ -402,8 +406,8 @@ TEST_P(TRandomFieldCrossCheck, cell_factor_is_the_change_in_the_whole_log_likeli
 }
 
 TEST_P(TRandomFieldCrossCheck, filter_move_is_the_change_in_the_whole_log_likelihood) {
-	const auto random = make_random_field(GetParam());
-	const auto Y      = make_field(random, random.ones);
+	const auto random                = make_random_field(GetParam());
+	const auto Y                     = make_field(random, random.ones);
 	constexpr double OLD_PROBABILITY = 0.3;
 	constexpr double NEW_PROBABILITY = 0.65;
 	const mass_spec_math::TLogFilterProbability old_probability{std::log(OLD_PROBABILITY),
@@ -420,14 +424,13 @@ TEST_P(TRandomFieldCrossCheck, filter_move_is_the_change_in_the_whole_log_likeli
 			};
 			const double change =
 			    mass_spec_math::log_likelihood(random.runs_per_species, Y,
-			                                   moved_to(NEW_PROBABILITY), CONTAMINATION) -
+				                               moved_to(NEW_PROBABILITY), CONTAMINATION) -
 			    mass_spec_math::log_likelihood(random.runs_per_species, Y,
-			                                   moved_to(OLD_PROBABILITY), CONTAMINATION);
+				                               moved_to(OLD_PROBABILITY), CONTAMINATION);
 			const double ratio = mass_spec_math::filter_move_log_ratio(
 			    random.runs_per_species, random.species_with_runs, Y, filter, molecule,
 			    old_probability, new_probability);
-			EXPECT_NEAR(ratio, change, 1e-10)
-			    << "filter " << filter << ", molecule " << molecule;
+			EXPECT_NEAR(ratio, change, 1e-10) << "filter " << filter << ", molecule " << molecule;
 		}
 	}
 }
@@ -435,14 +438,16 @@ TEST_P(TRandomFieldCrossCheck, filter_move_is_the_change_in_the_whole_log_likeli
 TEST_P(TRandomFieldCrossCheck, assignment_move_is_the_change_in_the_whole_log_likelihood) {
 	const auto random = make_random_field(GetParam());
 	const auto Y      = make_field(random, random.ones);
-	for_every_proposal(random, Y, [&](size_t species, const TMassSpecRun &run,
-	                                  const TAssignmentProposal &proposal, double change) {
-		const double ratio = mass_spec_math::assignment_move_log_ratio(
-		    run, species, Y, proposal, bounded_filter_probability, CONTAMINATION);
-		EXPECT_NEAR(ratio, change, 1e-10)
-		    << "species " << species << ", move type " << static_cast<int>(proposal.type)
-		    << ", feature " << proposal.feature_a;
-	});
+	for_every_proposal(
+	    random, Y,
+	    [&](size_t species, const TMassSpecRun &run, const TAssignmentProposal &proposal,
+		    double change) {
+		    const double ratio = mass_spec_math::assignment_move_log_ratio(
+		        run, species, Y, proposal, bounded_filter_probability, CONTAMINATION);
+		    EXPECT_NEAR(ratio, change, 1e-10)
+		        << "species " << species << ", move type " << static_cast<int>(proposal.type)
+		        << ", feature " << proposal.feature_a;
+	    });
 }
 
 INSTANTIATE_TEST_SUITE_P(RandomFields, TRandomFieldCrossCheck,
@@ -455,13 +460,14 @@ TEST(TMassSpecMath_Tests, cross_check_covers_every_move_type_onto_absent_and_pre
 	for (const auto &shape : RANDOM_FIELD_SHAPES) {
 		const auto random = make_random_field(shape);
 		const auto Y      = make_field(random, random.ones);
-		for_every_proposal(random, Y, [&](size_t species, const TMassSpecRun &,
-		                                  const TAssignmentProposal &proposal, double) {
-			const bool present =
-			    !proposal.new_a.is_unknown_molecule() &&
-			    random.ones.contains({species, proposal.new_a.get_molecule_index()});
-			seen.insert({proposal.type, present});
-		});
+		for_every_proposal(
+		    random, Y,
+		    [&](size_t species, const TMassSpecRun &, const TAssignmentProposal &proposal, double) {
+			    const bool present =
+			        !proposal.new_a.is_unknown_molecule() &&
+			        random.ones.contains({species, proposal.new_a.get_molecule_index()});
+			    seen.insert({proposal.type, present});
+		    });
 	}
 	for (const auto type : {AssignmentMoveType::FromUnknown, AssignmentMoveType::MoveToFree,
 	                        AssignmentMoveType::Swap, AssignmentMoveType::SwapWithUnknown}) {
