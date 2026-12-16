@@ -6,6 +6,9 @@
 #   pixi run infer    [PRESET] -- ARGS build, then run acol infer ARGS
 #   pixi run run      [PRESET] -- ARGS build, then run acol ARGS
 #   pixi run test     [PRESET] -- ARGS build, then run acol_unitTests ARGS
+#   pixi run fmt-check                 fail if a source file is not clang-format clean
+#   pixi run byte-identity [BASE]      check the chain writes the same bytes as BASE (main)
+#   pixi run worktree PATH [BRANCH] [BASE]  add a worktree that builds offline
 #
 # PRESET is a preset from CMakePresets.json, named <mode>-<sources>, and it
 # decides everything about the build:
@@ -69,7 +72,21 @@ clang-format = ">=23.1.4,<24"
 llvm-openmp = "*"
 
 [tasks]
-fmt = "find src/ bench/ tests/ -iname '*.h' -o -iname '*.cpp' | xargs clang-format -i"
+fmt = "find src/ bench/ tests/ main.cpp -iname '*.h' -o -iname '*.cpp' | xargs clang-format -i"
+
+[tasks.fmt-check]
+cmd = "find src/ bench/ tests/ main.cpp -iname '*.h' -o -iname '*.cpp' | xargs clang-format --dry-run --Werror"
+description = "Fail if a source file is not clang-format clean. `pixi run fmt` repairs it."
+
+[tasks.worktree]
+args = ["path", { arg = "branch", default = "" }, { arg = "base", default = "HEAD" }]
+cmd = "bash tools/worktree.sh '{{ path }}' '{{ branch }}' '{{ base }}'"
+description = "Add a git worktree with coretools and stattools copied in, so it builds offline."
+
+[tasks.byte-identity]
+args = [{ arg = "base", default = "main" }]
+cmd = "bash tests/byte_identity/run.sh '{{ base }}'"
+description = "Build BASE and this tree as release-lsm, run one mass-spec chain with each, and compare every output byte for byte."
 
 [tasks.configure]
 args = [{ arg = "preset", default = "debug-ls" }]
