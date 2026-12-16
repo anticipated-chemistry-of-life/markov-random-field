@@ -226,6 +226,18 @@ _Avoid_: assignment probabilities, annotation scores
 The assignment that generated a simulated data set, against which the inferred assignment is scored.
 _Avoid_: true explanation, ground truth assignment, correct assignment
 
+**Contamination probability**:
+The probability that a run detects a molecule that is absent from its species. One scalar, shared by every run and every molecule leaf. Written `c`.
+_Avoid_: false-positive rate, background rate, noise
+
+**Detection term**:
+One run's factor for one cell of the field: whether the run detects the molecule, given whether the molecule is present. A present molecule is detected with its filter probability `f`, and missed with `1 - f`. An absent molecule is detected with the contamination probability `c`, and missed with `1 - c`. A run without features has no detection term.
+_Avoid_: detection likelihood, emission, filter term
+
+**Feature term**:
+One feature's factor: the weight of the explanation it is assigned to, relative to the largest weight among that feature's explanations (ADR-0012). It does not read the field. A run without features has no feature term.
+_Avoid_: score term, calibration term, annotation score
+
 **Unknown weight**:
 The weight of the unknown molecule in one feature, on the same scale as the candidates' likelihood ratios: the unknown rate times the number of proposed structures of that feature, plus the outside rate times the sum of its outside structures' likelihood ratios. The first part grows with the number of proposed structures because each one's share of the prior shrinks as more are proposed.
 _Avoid_: unknown fraction (former name), unknown probability, unknown prior
@@ -235,5 +247,5 @@ The weight, per proposed structure, of an explanation that is not among the prop
 _Avoid_: unknown fraction, unknown probability, unknown prior
 
 **Outside rate**:
-The detection odds of the molecule of an outside structure: the counterpart, for a molecule without a field cell, of a candidate's detection odds. The same for every feature. Written `τ`.
+What an outside structure's likelihood ratio is multiplied by to give its weight in its feature. It stands where a candidate's prior stands, for a molecule that has no field cell. The same for every feature. Written `τ`.
 _Avoid_: outside probability, outside prior, off-tree rate
