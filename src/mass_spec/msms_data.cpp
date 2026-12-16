@@ -5,6 +5,7 @@
 #include "constants.h"
 #include "coretools/Main/TError.h"
 #include "coretools/Main/TLog.h"
+#include "mass_spec/TMassSpecMath.h"
 #include "mass_spec/filter_grid.h"
 #include "mass_spec/mass_spec_file.h"
 #include "storages/storage_backend.h"
@@ -258,8 +259,8 @@ double TMSMSData::calculate_LL_ratio_for_assignment_move(size_t species_idx,
 		if (contains(added, n_added, m)) { continue; }
 		const bool y      = y_present(m);
 		const double filt = filter_prob(m);
-		p_old.add(TMassSpecRun::probability_of_assignment(y, true, filt, cont));
-		p_new.add(TMassSpecRun::probability_of_assignment(y, false, filt, cont));
+		p_old.add(mass_spec_math::detection_term(y, true, filt, cont));
+		p_new.add(mass_spec_math::detection_term(y, false, filt, cont));
 	}
 	// molecules that were not assigned and now are: ms 0 -> 1
 	for (size_t k = 0; k < n_added; ++k) {
@@ -267,8 +268,8 @@ double TMSMSData::calculate_LL_ratio_for_assignment_move(size_t species_idx,
 		if (contains(removed, n_removed, m)) { continue; }
 		const bool y        = y_present(m);
 		const double filt   = filter_prob(m);
-		p_old.add(TMassSpecRun::probability_of_assignment(y, false, filt, cont));
-		p_new.add(TMassSpecRun::probability_of_assignment(y, true, filt, cont));
+		p_old.add(mass_spec_math::detection_term(y, false, filt, cont));
+		p_new.add(mass_spec_math::detection_term(y, true, filt, cont));
 	}
 
 	return p_new.getSum() - p_old.getSum();

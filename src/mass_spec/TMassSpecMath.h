@@ -10,7 +10,7 @@
 //     P(detected | y = 1) = f          P(detected | y = 0) = c
 //     P(not detected | y = 1) = 1 - f  P(not detected | y = 0) = 1 - c
 //
-// which is `TMassSpecRun::probability_of_assignment`. Every run also carries a feature term. It is
+// which is the detection term, `detection_term`. Every run also carries a feature term. It is
 // the binned weight of the molecule each feature is assigned to, a likelihood ratio or the unknown
 // weight, relative to the feature's largest weight (ADR-0018). It does not read the field.
 //
@@ -19,7 +19,7 @@
 // every feature term and every detection term. The two agree exactly. A field draw that reads the
 // factor and a parameter move that reads the whole log-likelihood therefore score the same model.
 //
-// Both skip a run without features. Such a run contributes no feature term and no detection term.
+// Both skip a run without features, see `contributes`.
 //
 // Nothing here is guarded by USE_MS_DATA. It compiles, and is unit-tested, in every build
 // configuration. The caller passes the filter probability as a callable
@@ -50,6 +50,21 @@ namespace mass_spec_math {
 	return RELATIVE_CALIBRATION_SCORE[assignment.get_binned_likelihood()];
 }
 
+/// The detection term: one run's factor for one cell. `present` is the field state of the cell and
+/// `detected` is whether the run assigns a feature to the molecule. `filter_probability` is `f` and
+/// `contamination` is `c`, the contamination probability. The term is `f` or `1 - f` when the
+/// molecule is present, and `c` or `1 - c` when it is absent.
+[[nodiscard]] inline double detection_term(bool present, bool detected, double filter_probability,
+                                           double contamination) {
+	if (present && detected) { return filter_probability; }
+	if (present) { return 1.0 - filter_probability; }
+	if (detected) { return contamination; }
+	return 1.0 - contamination;
+}
+
+/// The empty-run rule: a run without features contributes no detection term and no feature term.
+[[nodiscard]] inline bool contributes(const TMassSpecRun &run) { return !run.empty(); }
+
 /// `{P(runs | Y = 0), P(runs | Y = 1)}` for the cell of `molecule` in a species whose runs are
 /// `runs`: the product over the runs of their detection terms. `{1, 1}` for a species without
 /// runs, so mass spec changes nothing where there is no data.
@@ -59,11 +74,11 @@ per_cell_factor(coretools::TConstView<TMassSpecRun> runs, uint32_t molecule,
                 const FilterProbability &filter_probability, double contamination) {
 	std::array<double, 2> factor{1.0, 1.0};
 	for (const auto &run : runs) {
-		if (run.empty()) { continue; }
+		if (!contributes(run)) { continue; }
 		const bool detected = run.is_detected(molecule);
 		const double pass   = filter_probability(run.filter_index(), molecule);
-		factor[0] *= TMassSpecRun::probability_of_assignment(false, detected, pass, contamination);
-		factor[1] *= TMassSpecRun::probability_of_assignment(true, detected, pass, contamination);
+		factor[0] *= detection_term(false, detected, pass, contamination);
+		factor[1] *= detection_term(true, detected, pass, contamination);
 	}
 	return factor;
 }
@@ -104,7 +119,7 @@ template<BinaryStorage Field, typename FilterProbability>
 			}
 		}
 		for (const auto &run : runs) {
-			if (run.empty()) { continue; }
+			if (!contributes(run)) { continue; }
 			const size_t filter = run.filter_index();
 
 			// feature terms, and the absent molecules this run detects
@@ -115,13 +130,13 @@ template<BinaryStorage Field, typename FilterProbability>
 				if (assignment.is_unknown_molecule()) { continue; }
 				const uint32_t m = assignment.get_molecule_index();
 				if (Y.is_one(Y.get_linear_index_in_container_space({species, m}))) { continue; }
-				sum_log.add(TMassSpecRun::probability_of_assignment(
+				sum_log.add(detection_term(
 				    false, true, filter_probability(filter, m), contamination));
 				++n_scored;
 			}
 			// the present molecules, detected or not
 			for (const uint32_t m : present) {
-				sum_log.add(TMassSpecRun::probability_of_assignment(
+				sum_log.add(detection_term(
 				    true, run.is_detected(m), filter_probability(filter, m), contamination));
 				++n_scored;
 			}

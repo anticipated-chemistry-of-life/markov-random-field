@@ -121,6 +121,13 @@ TEST(TMassSpecMath_Tests, detected_query_agrees_with_a_scan_after_accepted_moves
 	EXPECT_GT(updates_with_a_detection, 0u);
 }
 
+TEST(TMassSpecMath_Tests, detection_term_is_f_or_c_when_detected_and_their_complement_when_not) {
+	EXPECT_EQ(mass_spec_math::detection_term(true, true, 0.75, 0.125), 0.75);
+	EXPECT_EQ(mass_spec_math::detection_term(true, false, 0.75, 0.125), 0.25);
+	EXPECT_EQ(mass_spec_math::detection_term(false, true, 0.75, 0.125), 0.125);
+	EXPECT_EQ(mass_spec_math::detection_term(false, false, 0.75, 0.125), 0.875);
+}
+
 TEST(TMassSpecMath_Tests, species_without_runs_gets_a_neutral_factor) {
 	const auto runs_per_species = make_runs_per_species();
 	for (uint32_t m = 0; m < NUMBER_OF_MOLECULES; ++m) {

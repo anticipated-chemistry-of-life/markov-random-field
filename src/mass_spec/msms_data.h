@@ -175,7 +175,7 @@ public:
 	///     through `RELATIVE_CALIBRATION_SCORE`. The unknown molecule's bin reads the same way;
 	///   * the filter/contamination term(s) for the real molecules whose "is assigned" status flips
 	///     (none flip for either swap type, so only feature terms change there), via
-	///     probability_of_assignment.
+	///     the detection term.
 	/// Returns 0 for an invalid (no-op) proposal. This is the likelihood ratio only; any
 	/// proposal/Hastings ratio must be added by the caller.
 	[[nodiscard]] double
