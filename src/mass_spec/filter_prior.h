@@ -25,8 +25,8 @@ private:
 
 	void _simulateUnderPrior(Storage *Data) override {
 		for (size_t i = 0; i < Data->size(); ++i) {
-			const auto index = coretools::instances::randomGenerator().pickOneRawProbabilities(
-			    _mass, _total_mass);
+			const auto index =
+			    coretools::instances::randomGenerator().pickOneRawProbabilities(_mass, _total_mass);
 			(*Data)[i] = static_cast<Type>(index);
 		}
 	}

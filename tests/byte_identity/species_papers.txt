@@ -1,0 +1,17 @@
+species	number_of_papers
+species_15	3
+species_16	5
+species_17	4
+species_18	3
+species_19	4
+species_20	3
+species_21	3
+species_22	4
+species_23	3
+species_24	2
+species_25	4
+species_26	9
+species_27	2
+species_28	6
+species_29	3
+species_30	5
