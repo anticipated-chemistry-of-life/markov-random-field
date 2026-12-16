@@ -19,11 +19,14 @@
 // every feature term and every detection term. The two agree exactly. A field draw that reads the
 // factor and a parameter move that reads the whole log-likelihood therefore score the same model.
 //
-// Both skip a run without features, see `contributes`.
+// Both skip a run without features, see `contributes`. So does the filter-move log ratio, the
+// change of the whole log-likelihood when one filter probability moves, `filter_move_log_ratio`.
 //
 // Nothing here is guarded by USE_MS_DATA. It compiles, and is unit-tested, in every build
 // configuration. The caller passes the filter probability as a callable
-// `(size_t filter, uint32_t molecule) -> double`, so nothing here reads a parameter.
+// `(size_t filter, uint32_t molecule) -> double`, so nothing here reads a parameter. The filter
+// move takes the old and the new filter probability as `TLogFilterProbability` for the same
+// reason; nothing here knows how the probability is stored or binned.
 //
 
 #pragma once
@@ -39,6 +42,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace mass_spec_math {
@@ -61,6 +65,12 @@ namespace mass_spec_math {
 	if (detected) { return contamination; }
 	return 1.0 - contamination;
 }
+
+/// A filter probability `f` as the two logarithms the filter move reads: `log f` and `log(1 - f)`.
+struct TLogFilterProbability {
+	double log_pass;     ///< log f
+	double log_not_pass; ///< log(1 - f)
+};
 
 /// The empty-run rule: a run without features contributes no detection term and no feature term.
 [[nodiscard]] inline bool contributes(const TMassSpecRun &run) { return !run.empty(); }
@@ -144,6 +154,39 @@ template<BinaryStorage Field, typename FilterProbability>
 		}
 	}
 	return sum_log.getSum() + bulk_log;
+}
+
+/// The change of the whole log-likelihood when the filter probability of (`filter`, `molecule`)
+/// moves from `old_probability` to `new_probability`: `log L(new) - log L(old)`.
+///
+/// The filter probability enters only where the molecule is present, in every run of this filter,
+/// so the answer visits only the species leaves in `species_with_runs` and reads one cell of each.
+/// A present cell adds `log f` to the run when the molecule is detected and `log(1 - f)` when not.
+/// Both sums are kept apart and subtracted at the end. A run without features is skipped, see
+/// `contributes`. No logarithm is computed here.
+template<BinaryStorage Field>
+[[nodiscard]] double filter_move_log_ratio(const coretools::TNestedVector<TMassSpecRun> &runs_per_species,
+                                           std::span<const size_t> species_with_runs, const Field &Y,
+                                           size_t filter, uint32_t molecule,
+                                           const TLogFilterProbability &old_probability,
+                                           const TLogFilterProbability &new_probability) {
+	double log_old = 0.0;
+	double log_new = 0.0;
+	for (const size_t species : species_with_runs) {
+		// a missing cell reads as 0, so a direct point lookup covers both cases
+		if (!Y.is_one(Y.get_linear_index_in_container_space({species, molecule}))) { continue; }
+		for (const auto &run : runs_per_species.at(species)) {
+			if (!contributes(run) || run.filter_index() != filter) { continue; }
+			if (run.is_detected(molecule)) {
+				log_new += new_probability.log_pass;
+				log_old += old_probability.log_pass;
+			} else {
+				log_new += new_probability.log_not_pass;
+				log_old += old_probability.log_not_pass;
+			}
+		}
+	}
+	return log_new - log_old;
 }
 
 } // namespace mass_spec_math

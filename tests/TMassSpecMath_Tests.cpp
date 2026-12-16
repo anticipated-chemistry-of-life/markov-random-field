@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <random>
 #include <set>
 #include <utility>
 #include <vector>
@@ -25,6 +26,13 @@ double filter_probability(size_t filter, uint32_t molecule) {
 }
 
 constexpr double CONTAMINATION = 0.03;
+
+/// Like `filter_probability`, but it stays inside (0, 1) for any number of molecules and filters.
+double bounded_filter_probability(size_t filter, uint32_t molecule) {
+	return 0.1 + 0.8 * std::fmod(0.13 * static_cast<double>(molecule) +
+	                                 0.29 * static_cast<double>(filter),
+	                             1.0);
+}
 
 using Cell = std::pair<size_t, uint32_t>; // (species leaf, molecule leaf)
 
@@ -93,6 +101,96 @@ coretools::TNestedVector<TMassSpecRun> make_runs_per_species() {
 	runs_per_species.push_back();
 	return runs_per_species;
 }
+
+/// The shape of a random field of the cross-check.
+struct TRandomFieldShape {
+	size_t species;
+	uint32_t molecules;
+	size_t filters;
+	size_t max_runs_per_species; ///< a species leaf gets 0 .. this many runs
+	uint32_t seed;
+};
+
+/// A small random field with runs: several filters, several runs per species leaf, species leaves
+/// without runs, runs without features, and present cells anywhere, also in species without runs.
+struct TRandomField {
+	coretools::TNestedVector<TMassSpecRun> runs_per_species;
+	std::vector<size_t> species_with_runs;
+	std::set<Cell> ones;
+	size_t species;
+	uint32_t molecules;
+	size_t filters;
+};
+
+/// Species leaf 0 never gets runs and the last one always does, so every shape that has at least
+/// two species leaves covers both.
+TRandomField make_random_field(const TRandomFieldShape &shape) {
+	std::mt19937 gen(shape.seed);
+	const auto draw = [&](size_t n) { return static_cast<size_t>(gen() % n); };
+
+	TRandomField field{{}, {}, {}, shape.species, shape.molecules, shape.filters};
+	for (size_t species = 0; species < shape.species; ++species) {
+		const bool has_runs = species + 1 == shape.species || (species > 0 && draw(2) == 0);
+		std::vector<TMassSpecRun> runs;
+		if (has_runs) {
+			field.species_with_runs.push_back(species);
+			const size_t n_runs = 1 + draw(shape.max_runs_per_species);
+			for (size_t r = 0; r < n_runs; ++r) {
+				TMassSpecRun run;
+				// one run in six has no features at all
+				if (draw(6) != 0) {
+					const size_t n_features = 1 + draw(4);
+					for (size_t f = 0; f < n_features; ++f) {
+						std::vector<TFeatureLikelihood> candidates;
+						const size_t n_candidates = 1 + draw(3);
+						// a feature lists each molecule at most once
+						std::set<uint32_t> listed;
+						for (size_t c = 0; c < n_candidates; ++c) {
+							const auto molecule = static_cast<uint32_t>(draw(shape.molecules));
+							if (!listed.insert(molecule).second) { continue; }
+							candidates.emplace_back(molecule, static_cast<uint8_t>(20 + draw(200)));
+						}
+						run.add_likelihood_vector(candidates);
+					}
+					run.set_probabilities_of_unknowns(
+					    std::vector<uint8_t>(run.number_of_features(), 50));
+					run.initialize_assignments_to_unknown();
+					// a molecule is assigned to at most one feature of a run
+					std::set<uint32_t> assigned;
+					for (size_t f = 0; f < run.number_of_features(); ++f) {
+						// a feature stays unknown or takes one of its candidates
+						if (draw(3) == 0) { continue; }
+						const auto candidate =
+						    run.get_likelihoods_for_feature(f)[draw(run.number_of_candidates(f))];
+						if (!assigned.insert(candidate.get_molecule_index()).second) { continue; }
+						run.set_current_assignment(f, candidate);
+					}
+				}
+				run.set_filter_index(draw(shape.filters));
+				runs.push_back(std::move(run));
+			}
+		}
+		field.runs_per_species.push_back(std::move(runs));
+		for (uint32_t m = 0; m < shape.molecules; ++m) {
+			if (draw(3) == 0) { field.ones.insert({species, m}); }
+		}
+	}
+	return field;
+}
+
+TFieldStorage make_field(const TRandomField &random, const std::set<Cell> &ones) {
+	TFieldStorage Y(1000, {random.species, random.molecules});
+	for (const auto &[species, molecule] : ones) {
+		Y.insert_one(Y.get_linear_index_in_container_space({species, molecule}));
+	}
+	return Y;
+}
+
+/// The shapes of the cross-check: all with at least two filters and a species leaf without runs.
+const std::vector<TRandomFieldShape> RANDOM_FIELD_SHAPES = {
+    {3, 6, 2, 3, 1},  {4, 8, 2, 4, 2},  {5, 10, 3, 3, 3},  {6, 7, 4, 5, 4},
+    {4, 12, 3, 6, 5}, {8, 9, 2, 4, 6},  {5, 5, 5, 3, 7},   {7, 11, 3, 5, 8},
+};
 
 } // namespace
 
@@ -185,3 +283,60 @@ TEST(TMassSpecMath_Tests, whole_log_likelihood_of_a_worked_example) {
 	                                           flat_filter, 0.1),
 	            expected, 1e-12);
 }
+
+class TRandomFieldCrossCheck : public ::testing::TestWithParam<TRandomFieldShape> {};
+
+TEST_P(TRandomFieldCrossCheck, cell_factor_is_the_change_in_the_whole_log_likelihood) {
+	const auto random = make_random_field(GetParam());
+	for (size_t species = 0; species < random.species; ++species) {
+		for (uint32_t molecule = 0; molecule < random.molecules; ++molecule) {
+			auto absent  = random.ones;
+			auto present = random.ones;
+			absent.erase({species, molecule});
+			present.insert({species, molecule});
+			const double change =
+			    mass_spec_math::log_likelihood(random.runs_per_species, make_field(random, present),
+			                                   bounded_filter_probability, CONTAMINATION) -
+			    mass_spec_math::log_likelihood(random.runs_per_species, make_field(random, absent),
+			                                   bounded_filter_probability, CONTAMINATION);
+			const auto factor = mass_spec_math::per_cell_factor(
+			    random.runs_per_species.at(species), molecule, bounded_filter_probability, CONTAMINATION);
+			EXPECT_NEAR(std::log(factor[1]) - std::log(factor[0]), change, 1e-10)
+			    << "cell (" << species << ", " << molecule << ")";
+		}
+	}
+}
+
+TEST_P(TRandomFieldCrossCheck, filter_move_is_the_change_in_the_whole_log_likelihood) {
+	const auto random = make_random_field(GetParam());
+	const auto Y      = make_field(random, random.ones);
+	constexpr double OLD_PROBABILITY = 0.3;
+	constexpr double NEW_PROBABILITY = 0.65;
+	const mass_spec_math::TLogFilterProbability old_probability{std::log(OLD_PROBABILITY),
+	                                                            std::log(1.0 - OLD_PROBABILITY)};
+	const mass_spec_math::TLogFilterProbability new_probability{std::log(NEW_PROBABILITY),
+	                                                            std::log(1.0 - NEW_PROBABILITY)};
+	for (size_t filter = 0; filter < random.filters; ++filter) {
+		for (uint32_t molecule = 0; molecule < random.molecules; ++molecule) {
+			const auto moved_to = [&](double probability) {
+				return [=](size_t f, uint32_t m) {
+					return f == filter && m == molecule ? probability
+					                                    : bounded_filter_probability(f, m);
+				};
+			};
+			const double change =
+			    mass_spec_math::log_likelihood(random.runs_per_species, Y,
+			                                   moved_to(NEW_PROBABILITY), CONTAMINATION) -
+			    mass_spec_math::log_likelihood(random.runs_per_species, Y,
+			                                   moved_to(OLD_PROBABILITY), CONTAMINATION);
+			const double ratio = mass_spec_math::filter_move_log_ratio(
+			    random.runs_per_species, random.species_with_runs, Y, filter, molecule,
+			    old_probability, new_probability);
+			EXPECT_NEAR(ratio, change, 1e-10)
+			    << "filter " << filter << ", molecule " << molecule;
+		}
+	}
+}
+
+INSTANTIATE_TEST_SUITE_P(RandomFields, TRandomFieldCrossCheck,
+                         ::testing::ValuesIn(RANDOM_FIELD_SHAPES));

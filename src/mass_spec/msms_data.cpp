@@ -162,37 +162,14 @@ double TMSMSData::ll_ratio_after_filter_move(size_t index) const {
 
 	const auto new_index = _proba_to_pass_filter->value(index);
 	const auto old_index = _proba_to_pass_filter->oldValue(index);
-	const auto new_p_pos = filter_grid::log_proba(new_index);
-	const auto new_p_neg = filter_grid::log_one_minus_proba(new_index);
-	const auto old_p_pos = filter_grid::log_proba(old_index);
-	const auto old_p_neg = filter_grid::log_one_minus_proba(old_index);
-
-	// Position 0 should be old, position 1 should be new
-	std::array<double, 2> log_lik{};
-
-	// avoid heap allocation by using a local index array
-	IndexArray index_in_Y_space    = {0, molecule_idx};
-	const TFieldStorage &y_storage = _markov_field.get_Y_matrix();
-	for (const size_t species_idx : _species_with_ms_data) {
-		index_in_Y_space[0] = species_idx;
-
-		// a missing cell reads as 0, so a direct point lookup covers both cases
-		const bool y = y_storage.is_one(index_in_Y_space);
-		// filter only enters the likelihood when the molecule is present
-		if (!y) { continue; }
-		for (const auto &run : get_ms_data_for_species(species_idx)) {
-			if (run.filter_index() != filter_index) { continue; } // not this extraction
-			const bool ms = run.is_detected(molecule_idx);
-			if (ms) {
-				log_lik[1] += new_p_pos;
-				log_lik[0] += old_p_pos;
-			} else {
-				log_lik[1] += new_p_neg;
-				log_lik[0] += old_p_neg;
-			}
-		}
-	}
-	return log_lik[1] - log_lik[0];
+	const mass_spec_math::TLogFilterProbability new_probability{
+	    filter_grid::log_proba(new_index), filter_grid::log_one_minus_proba(new_index)};
+	const mass_spec_math::TLogFilterProbability old_probability{
+	    filter_grid::log_proba(old_index), filter_grid::log_one_minus_proba(old_index)};
+	return mass_spec_math::filter_move_log_ratio(_msms_data, _species_with_ms_data,
+	                                             _markov_field.get_Y_matrix(), filter_index,
+	                                             static_cast<uint32_t>(molecule_idx), old_probability,
+	                                             new_probability);
 }
 
 double TMSMSData::calculate_LL_ratio_for_assignment_move(size_t species_idx,
