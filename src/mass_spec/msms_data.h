@@ -168,16 +168,10 @@ public:
 
 	[[nodiscard]] double ll_ratio_after_filter_move(size_t index) const;
 
-	/// Log-likelihood ratio (new - old) of a proposed assignment move in a single run. Y and the
-	/// mass-spec filter/contamination parameters are held fixed; only the terms that the move
-	/// changes are scored:
-	///   * the feature term(s): the binned weight of the assigned molecule, read
-	///     through `RELATIVE_CALIBRATION_SCORE`. The unknown molecule's bin reads the same way;
-	///   * the filter/contamination term(s) for the real molecules whose "is assigned" status flips
-	///     (none flip for either swap type, so only feature terms change there), via
-	///     the detection term.
-	/// Returns 0 for an invalid (no-op) proposal. This is the likelihood ratio only; any
-	/// proposal/Hastings ratio must be added by the caller.
+	/// Log-likelihood ratio (new - old) of a proposed assignment move in a single run. It binds
+	/// Y, the filter probabilities and the contamination probability, and calls
+	/// `mass_spec_math::assignment_move_log_ratio`. Any proposal/Hastings ratio must be added by
+	/// the caller.
 	[[nodiscard]] double
 	calculate_LL_ratio_for_assignment_move(size_t species_idx, const TMassSpecRun &run,
 	                                       const TAssignmentProposal &move) const;

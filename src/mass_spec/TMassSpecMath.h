@@ -189,4 +189,86 @@ template<BinaryStorage Field>
 	return log_new - log_old;
 }
 
+/// The change of the whole log-likelihood when `run`, a run of species leaf `species`, takes the
+/// assignment move `move`: `log L(new) - log L(old)`.
+///
+/// Two things change. The feature terms of the touched features (one or two) move to their new
+/// bins. And a real molecule that leaves the run's assignments, or arrives in them, flips its
+/// detected state, which changes its detection term. The molecules that leave are netted against
+/// those that arrive, and a molecule on both sides cancels: both swap types cancel completely, a
+/// plain Swap because each molecule stays assigned, just to the other feature, and a
+/// SwapWithUnknown because the molecule that changes hands leaves the other feature and arrives at
+/// this one in the same move. A run without features contributes nothing, see `contributes`.
+/// `filter_probability` is the callable `(filter, molecule) -> f`. Y is read at the cell of
+/// (`species`, molecule) only.
+template<BinaryStorage Field, typename FilterProbability>
+[[nodiscard]] double assignment_move_log_ratio(const TMassSpecRun &run, size_t species, const Field &Y,
+                                               const TAssignmentProposal &move,
+                                               const FilterProbability &filter_probability,
+                                               double contamination) {
+	if (!move.is_valid()) {
+		throw coretools::TDevError(
+		    "Move is invalid and should have been handeled before calling this method");
+	}
+	if (!contributes(run)) { return 0.0; }
+
+	// accumulate probabilities (TSumLogProbability::add takes a probability; getSum returns its
+	// log).
+	coretools::TSumLogProbability p_new{};
+	coretools::TSumLogProbability p_old{};
+
+	// feature terms: the unknown molecule's bin lives in the same assignment, so it reads the same
+	p_old.add(feature_term(move.old_a));
+	p_new.add(feature_term(move.new_a));
+	if (move.touches_two_features()) {
+		p_old.add(feature_term(move.old_b));
+		p_new.add(feature_term(move.new_b));
+	}
+
+	// detection terms: only real molecules whose "is assigned" status flips matter
+	std::array<uint32_t, 2> removed{};
+	std::array<uint32_t, 2> added{};
+	size_t n_removed = 0;
+	size_t n_added   = 0;
+	auto push_real   = [](std::array<uint32_t, 2> &out, size_t &n, const TFeatureLikelihood &a) {
+		if (!a.is_unknown_molecule()) { out[n++] = a.get_molecule_index(); }
+	};
+	push_real(removed, n_removed, move.old_a);
+	push_real(added, n_added, move.new_a);
+	if (move.touches_two_features()) {
+		push_real(removed, n_removed, move.old_b);
+		push_real(added, n_added, move.new_b);
+	}
+	auto contains = [](const std::array<uint32_t, 2> &arr, size_t n, uint32_t m) {
+		for (size_t k = 0; k < n; ++k) {
+			if (arr[k] == m) { return true; }
+		}
+		return false;
+	};
+	auto present = [&](uint32_t molecule) {
+		return Y.is_one(Y.get_linear_index_in_container_space({species, static_cast<size_t>(molecule)}));
+	};
+
+	// molecules that were assigned and now are not: detected 1 -> 0
+	for (size_t k = 0; k < n_removed; ++k) {
+		const uint32_t m = removed[k];
+		if (contains(added, n_added, m)) { continue; }
+		const bool y      = present(m);
+		const double filt = filter_probability(run.filter_index(), m);
+		p_old.add(detection_term(y, true, filt, contamination));
+		p_new.add(detection_term(y, false, filt, contamination));
+	}
+	// molecules that were not assigned and now are: detected 0 -> 1
+	for (size_t k = 0; k < n_added; ++k) {
+		const uint32_t m = added[k];
+		if (contains(removed, n_removed, m)) { continue; }
+		const bool y      = present(m);
+		const double filt = filter_probability(run.filter_index(), m);
+		p_old.add(detection_term(y, false, filt, contamination));
+		p_new.add(detection_term(y, true, filt, contamination));
+	}
+
+	return p_new.getSum() - p_old.getSum();
+}
+
 } // namespace mass_spec_math
