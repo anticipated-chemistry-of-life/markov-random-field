@@ -16,6 +16,8 @@
 #   pixi run prepare NAME --taxon TAXON
 #                                      annotate what is missing and add the mass-spec data
 #   pixi run launch NAME               run the chain on a prepared inference
+#   pixi run annotate-posterior NAME --launch LAUNCH
+#                                      add lineages and SMILES to the Y posterior of a launch
 #   pixi run prepare-test              test scope preparation and launching
 #
 # PRESET is a preset from CMakePresets.json, named <mode>-<sources>, and it
@@ -180,6 +182,10 @@ description = "Write inferences/<name> from an inference scope (arguments: NAME,
 [feature.prepare.tasks.launch]
 cmd = "python -m scope_preparation.cli launch"
 description = "Build acol and run it on a prepared inference (arguments: NAME [--launch L] [--iterations N] [--threads N] [--seed N])."
+
+[feature.prepare.tasks.annotate-posterior]
+cmd = "python -m scope_preparation.cli annotate-posterior"
+description = "Annotate the Y posterior of a launch with LOTUS lineages and SMILES (arguments: NAME --launch L)."
 
 [feature.prepare.tasks.prepare-test]
 cmd = "python -m pytest scope_preparation/tests"

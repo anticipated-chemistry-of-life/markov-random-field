@@ -244,9 +244,13 @@ def lotus_prepare(tmp_path):
             "ACOL_INFERENCES_DIR": str(tmp_path / "inferences"),
         }
 
-        def run(*arguments: str):
-            return CliRunner().invoke(cli, ["prepare", *arguments], env=env)
+        def command(*arguments: str):
+            return CliRunner().invoke(cli, list(arguments), env=env)
 
+        def run(*arguments: str):
+            return command("prepare", *arguments)
+
+        run.command = command
         run.root = tmp_path / "inferences"
         return run
 

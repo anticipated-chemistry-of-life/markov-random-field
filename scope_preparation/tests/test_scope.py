@@ -18,6 +18,7 @@ def _record(lineage: str, species: str) -> list[str]:
         *lineage.split("/"),
         species,
         "10.1/x",
+        "C",
     ]
 
 
@@ -165,7 +166,7 @@ def test_all_of_lotus_has_one_root_per_domain_and_one_leaf_per_species(prepare):
 
     assert _roots(edges) == {"Archaea", "Bacteria", "Eukaryota"}
     assert _leaves(edges) == {
-        row[-2].replace(" ", "_") for row in RECORDS
+        row[-3].replace(" ", "_") for row in RECORDS
     }
     settings = json.loads((prepare.root / "all" / "settings.json").read_text())
     assert settings["scope"] == {"all": True}

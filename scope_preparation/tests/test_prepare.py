@@ -23,6 +23,7 @@ LOTUS_COLUMNS = [
     "organism_taxonomy_08genus",
     "organism_taxonomy_09species",
     "reference_doi",
+    "structure_smiles_2D",
 ]
 
 PLANT = ["Eukaryota", "Plantae", "Streptophyta", "Magnoliopsida"]
@@ -52,7 +53,9 @@ SPONGE = [
 ]
 
 
-def _record(organism: list[str], molecule: str, npc: str, name: str = "") -> list[str]:
+def _record(
+    organism: list[str], molecule: str, npc: str, name: str = "", smiles: str = "C"
+) -> list[str]:
     pathway = "Terpenoids" if npc == "Sterols" else "Alkaloids"
     return [
         f"{molecule}-ABCDEFGHIJ-N",
@@ -62,6 +65,7 @@ def _record(organism: list[str], molecule: str, npc: str, name: str = "") -> lis
         name or organism[-1] or organism[-2],
         *organism,
         "10.1/x",
+        smiles,
     ]
 
 
