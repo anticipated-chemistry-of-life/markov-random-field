@@ -138,6 +138,12 @@ _Avoid_: branch length sum, normalisation constraint
 One tree's bin↔length correspondence: the bin width, the grid branch length each bin stands for, the branch-length budget their sum must hit, and the ±1 step that conserves it. A pure function of `n_bins` — it knows nothing of the tree's topology, of the parameters, or of the random generator, which is what lets it be tested without running a chain. `TBinGrid`, `src/tree/branch/`.
 _Avoid_: branch-length grid, binning, discretisation
 
+## Scope
+
+**Inference scope**:
+The organism taxa one inference covers: one or more taxa of any rank, or the whole species taxonomy. A taxon above the species rank stands for every species below it, so the scope Rosaceae holds every species of that family. A scope selects species only; the molecule tree is the same for every scope.
+_Avoid_: subset, selection, small inference, species subtree
+
 ## Observations
 
 **Data source**:
