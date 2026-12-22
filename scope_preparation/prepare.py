@@ -46,7 +46,7 @@ def _recorded_request(directory: Path, taxa: list[str], lotus_only: bool) -> dic
 
 
 def prepare(name: str, taxa: list[str], lotus_only: bool) -> Path:
-    directory = settings.inferences_dir() / name
+    directory = settings.inference_dir(name)
     request = _recorded_request(directory, taxa, lotus_only)
     if request is None:
         if not taxa:
