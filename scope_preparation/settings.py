@@ -18,6 +18,7 @@ LOTUS_RECORDS = "lotus.tsv"
 SPECIES_PAPER_COUNTS = "species_paper_counts.tsv"
 MOLECULE_PAPER_COUNTS = "molecules_paper_counts.tsv"
 DROPPED_FILES = "dropped_files.tsv"
+MS_DATA = "ms_data.tsv"
 REQUEST = "request.json"
 SETTINGS = "settings.json"
 

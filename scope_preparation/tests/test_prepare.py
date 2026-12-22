@@ -223,14 +223,6 @@ def test_several_taxa_are_not_yet_a_scope(prepare):
     assert not (prepare.root / "two").exists()
 
 
-def test_mass_spec_preparation_asks_for_lotus_only(prepare):
-    result = prepare("rosaceae", "--taxon", "Rosaceae")
-
-    assert result.exit_code != 0
-    assert "--lotus-only" in result.output
-    assert not (prepare.root / "rosaceae").exists()
-
-
 def test_the_name_alone_finishes_an_interrupted_preparation(prepare):
     out = _rosaceae(prepare)
     complete = _contents(out)

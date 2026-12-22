@@ -1,129 +1,8 @@
-"""Drive `prepare --plan` on a small LOTUS table and metadata table.
+"""Drive `prepare --plan` on a small LOTUS table and metadata table."""
 
-`annotate` is replaced by a fake `uv` on the PATH that writes the plan the real one would.
-"""
-
-import csv
-import gzip
 import json
-import os
-import sys
-from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
-
-from scope_preparation.cli import cli
-from test_prepare import LOTUS_COLUMNS, LOTUS_NAME, PLANT, _record
-
-ROSACEAE = [*PLANT, "Rosales", "Rosaceae"]
-
-
-def _plant(species: str, organism: str = "") -> list[str]:
-    genus = species.split()[0]
-    return _record(
-        [*ROSACEAE, "", genus, species], "AAAAAAAAAAAAAA", "Sterols", name=organism
-    )
-
-
-RECORDS = [
-    _plant("Rosa canina"),
-    _plant("Rosa canina", organism="Rosa lutetiana var. glabra"),
-    _plant("Rosa damascena"),
-    _plant("Prunus x yedoensis"),
-    _plant("Prunus avium"),
-    # An organism name that is also the name of another species.
-    _plant("Rosa canina", organism="Prunus avium"),
-    # One organism name that LOTUS maps to two species.
-    _plant("Rubus idaeus", organism="Rubus vulgaris"),
-    _plant("Rubus caesius", organism="Rubus vulgaris"),
-    _record(
-        [*PLANT, "Asterales", "Asteraceae", "", "Bellis", "Bellis perennis"],
-        "BBBBBBBBBBBBBB",
-        "Sterols",
-    ),
-]
-
-# `uv run --frozen annotate ...`, run in the fake feature-probabilities directory. The files
-# that the database already holds a run of are listed in the database file, one a line.
-FAKE_UV = """#!{python}
-import csv, sys
-from pathlib import Path
-
-arguments = sys.argv[1:]
-with open("calls.txt", "a") as log:
-    log.write(" ".join(arguments) + "\\n")
-assert arguments[:3] == ["run", "--frozen", "annotate"], arguments
-assert "--plan" in arguments and "--files-from-metadata" in arguments, arguments
-option = lambda name: Path(arguments[arguments.index(name) + 1])
-annotated = option("--db").read_text().split() if option("--db").exists() else []
-with open(option("--metadata-csv"), newline="") as f:
-    names = [row["filename"] for row in csv.DictReader(f, delimiter="\\t")]
-present = [name for name in names if (option("--mzml-dir") / name).exists()]
-print("filename\\tstatus")
-for name in present:
-    if name not in annotated:
-        print(name + "\\tneeds_sirius")
-for name in names:
-    if name not in present:
-        print(name + "\\tmissing")
-"""
-
-
-class Workspace:
-    def __init__(self, root: Path):
-        cache = root / "cache"
-        cache.mkdir()
-        with gzip.open(cache / LOTUS_NAME, "wt", newline="") as f:
-            csv.writer(f).writerows([LOTUS_COLUMNS, *RECORDS])
-        bin_dir = root / "bin"
-        bin_dir.mkdir()
-        uv = bin_dir / "uv"
-        uv.write_text(FAKE_UV.format(python=sys.executable))
-        uv.chmod(0o755)
-        self.inferences = root / "inferences"
-        self.features = root / "features"
-        (self.features / "mzml").mkdir(parents=True)
-        (self.features / "db").mkdir()
-        self.metadata = self.features / "mzml" / "dbgi_massive_metadata_20260806.tsv"
-        self.database = self.features / "db" / "database.duckdb"
-        self.env = {
-            "ACOL_CACHE_DIR": str(cache),
-            "ACOL_INFERENCES_DIR": str(self.inferences),
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        }
-
-    def files(self, names: dict[str, str], missing: tuple[str, ...] = ()) -> None:
-        """Write the metadata table and the mzML files: `names` maps a file to its taxon."""
-        rows = [f"{file}\t{taxon}\t\n" for file, taxon in names.items()]
-        self.metadata.write_text("filename\ttaxon_scientific_name\tcomment\n" + "".join(rows))
-        for file in names:
-            if file not in missing:
-                (self.metadata.parent / file).touch()
-
-    def prepare(self, *arguments: str):
-        if arguments[1:] and "--taxon" in arguments:
-            arguments = (*arguments, "--feature-probabilities", str(self.features))
-        return CliRunner().invoke(cli, ["prepare", *arguments], env=self.env)
-
-    def plan(self, taxon: str = "Rosaceae"):
-        result = self.prepare("roses", "--taxon", taxon, "--plan")
-        assert result.exit_code == 0, result.output
-        return result.output
-
-    def selected(self) -> list[str]:
-        with open(self.inferences / "roses" / "metadata.tsv", newline="") as f:
-            return [row["filename"] for row in csv.DictReader(f, delimiter="\t")]
-
-    def dropped(self) -> dict[str, str]:
-        with open(self.inferences / "roses" / "dropped_files.tsv", newline="") as f:
-            return {row["filename"]: row["reason"] for row in csv.DictReader(f, delimiter="\t")}
-
-
-@pytest.fixture
-def workspace(tmp_path):
-    return Workspace(tmp_path)
-
 
 @pytest.mark.parametrize(
     "name",
@@ -275,18 +154,7 @@ def test_a_scope_without_matching_files_suggests_lotus_only(workspace):
     assert not (workspace.inferences / "roses").exists()
 
 
-def test_mass_spec_preparation_is_not_available_without_a_plan(workspace):
-    workspace.files({"a.mzML": "Rosa canina"})
-    workspace.plan()
-
-    result = workspace.prepare("roses")
-
-    assert result.exit_code != 0
-    assert "not available yet" in result.output
-    assert not (workspace.inferences / "roses" / "settings.json").exists()
-
-
-@pytest.mark.parametrize("option", ["--plan", "--db=x"])
+@pytest.mark.parametrize("option", ["--plan", "--db=x", "--filter-by=ionization_mode", "--max-log-ratio=3"])
 def test_a_lotus_only_inference_takes_no_mass_spec_option(workspace, option):
     result = workspace.prepare(
         "roses", "--taxon", "Rosaceae", "--lotus-only", option
