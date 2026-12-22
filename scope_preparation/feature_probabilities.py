@@ -4,10 +4,14 @@ feature-probabilities keeps its own uv environment, so its commands run as proce
 """
 
 import csv
+import json
+import os
 import subprocess
+import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import polars as pl
 
@@ -22,13 +26,21 @@ class FeatureProbabilitiesError(Exception):
     """A metadata table or a feature-probabilities command that cannot be used."""
 
 
+class SelectedFile(NamedTuple):
+    filename: str
+    # The name that the metadata table gives, and the species that it was matched to.
+    taxon: str
+    species: str
+    # The row as the source table writes it.
+    text: str
+
+
 @dataclass(frozen=True)
 class Selection:
     """The files of the metadata table that hold a species of the scope, and those lost."""
 
     header: str
-    # (filename, taxon name, row as the source table writes it) of each selected file.
-    rows: list[tuple[str, str, str]]
+    files: list[SelectedFile]
     # (filename, taxon name, reason) of each file without a species.
     dropped: list[tuple[str, str, str]]
     # How many files the source table names.
@@ -86,64 +98,119 @@ def select_files(
     matched = matching.match(pl.Series(taxa, dtype=pl.String), species)
 
     wanted = set(scope_species)
-    rows, dropped = [], []
+    files, dropped = [], []
     for (cells, text), (name, found, reason) in zip(named, matched.iter_rows()):
         filename = cells[file_at].strip()
         if reason:
             dropped.append((filename, name, reason))
         elif found in wanted:
-            rows.append((filename, name, text))
-    return Selection(header_text, rows, dropped, len(named))
+            files.append(SelectedFile(filename, name, found, text))
+    return Selection(header_text, files, dropped, len(named))
 
 
-def _write_table(path: Path, selection: Selection) -> None:
+def write_table(path: Path, header: str, files: list[SelectedFile]) -> None:
+    """Write a metadata table that names `files`, which are in the order of the source."""
     # The last row of the source may lack its line end, and is the last here too.
     with open(path, "w", encoding="utf-8", newline="") as out:
-        out.write(selection.header)
-        out.writelines(text for _, _, text in selection.rows)
+        out.write(header)
+        out.writelines(file.text for file in files)
 
 
-def _annotate_plan(sources: dict, table: Path) -> list[tuple[str, str]]:
-    """The (filename, status) rows of `annotate --plan`, which starts no SIRIUS."""
+def scope_table(directory: Path, sources: dict) -> Path:
+    """Where the metadata table of the scope's files lies in an inference directory."""
+    return directory / ("metadata" + Path(sources["metadata"]).suffix.lower())
+
+
+def _command(sources: dict, name: str, table: Path, *options: str) -> list[str]:
+    """The command `name` of feature-probabilities on the files that `table` names."""
+    return [
+        *("uv", "run", "--frozen", name),
+        *("--mzml-dir", str(Path(sources["metadata"]).parent)),
+        *("--metadata-csv", str(table)),
+        *("--db", sources["database"]),
+        *options,
+    ]
+
+
+def annotate_command(sources: dict, table: Path) -> list[str]:
+    return _command(sources, "annotate", table, "--files-from-metadata")
+
+
+def _repository(sources: dict) -> Path:
     repository = Path(sources["feature_probabilities"])
     if not repository.is_dir():
         raise FeatureProbabilitiesError(
             f"there is no feature-probabilities directory {repository}; "
             "name it with --feature-probabilities"
         )
-    command = [
-        *("uv", "run", "--frozen", "annotate"),
-        *("--mzml-dir", str(Path(sources["metadata"]).parent)),
-        *("--metadata-csv", str(table.resolve())),
-        *("--db", sources["database"]),
-        "--files-from-metadata",
-        "--plan",
-    ]
+    return repository
+
+
+def _output_of(sources: dict, command: list[str]) -> str:
+    """Run a command of feature-probabilities and give what it writes to stdout."""
+    repository = _repository(sources)
     done = subprocess.run(command, cwd=repository, capture_output=True, text=True)
     if done.returncode:
         raise FeatureProbabilitiesError(
-            f"annotate --plan failed in {repository}:\n{done.stderr.strip()}"
+            f"{' '.join(command[3:])} failed in {repository}:\n{done.stderr.strip()}"
         )
-    [_, *rows] = csv.reader(done.stdout.splitlines(), delimiter="\t")
+    return done.stdout
+
+
+def _annotate_plan(sources: dict, table: Path) -> list[tuple[str, str]]:
+    """The (filename, status) rows of `annotate --plan`, which starts no SIRIUS."""
+    command = [*annotate_command(sources, table.resolve()), "--plan"]
+    [_, *rows] = csv.reader(_output_of(sources, command).splitlines(), delimiter="\t")
     return [(name, status) for name, status in rows]
 
 
-def plan(directory: Path, sources: dict, selection: Selection) -> list[str]:
+def annotate(sources: dict, table: Path) -> None:
+    """Annotate the files that `table` names. This starts SIRIUS and can take hours.
+
+    The command writes to the terminal of this process, so its output is seen as it comes.
+    """
+    repository = _repository(sources)
+    sys.stdout.flush()
+    done = subprocess.run(
+        annotate_command(sources, table.resolve()),
+        cwd=repository,
+        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+    )
+    if done.returncode:
+        raise FeatureProbabilitiesError(
+            f"annotate failed with status {done.returncode}; see its output above. The "
+            "runs that it finished are kept. Prepare this inference again by its name."
+        )
+
+
+def export_scores(sources: dict, table: Path, output: Path) -> dict:
+    """Write the scores of the files that `table` names to `output`, and give the report
+    of `export-scores`. A file without a SIRIUS run makes it fail.
+    """
+    command = _command(
+        sources, "export-scores", table.resolve(), "--output", str(output.resolve())
+    )
+    return json.loads(_output_of(sources, command))
+
+
+def plan(
+    directory: Path, sources: dict, selection: Selection
+) -> tuple[list[str], list[str]]:
     """Write the scope's metadata table and the list of dropped files into `directory`,
-    print what the preparation would annotate, and give those filenames.
+    print what the preparation would annotate, and give those filenames and the names of
+    the files that are missing from disk.
 
     `sources` holds the `feature_probabilities`, `metadata` and `database` paths. Nothing
     is annotated and the database is not changed.
     """
-    table = directory / ("metadata" + Path(sources["metadata"]).suffix.lower())
-    _write_table(table, selection)
+    table = scope_table(directory, sources)
+    write_table(table, selection.header, selection.files)
     statuses = _annotate_plan(sources, table)
     needed = [name for name, status in statuses if status == "needs_sirius"]
 
-    taxa = {filename: taxon for filename, taxon, _ in selection.rows}
-    dropped = selection.dropped + [
-        (name, taxa[name], MISSING) for name, status in statuses if status == "missing"
-    ]
+    taxa = {file.filename: file.taxon for file in selection.files}
+    missing = [name for name, status in statuses if status == "missing"]
+    dropped = selection.dropped + [(name, taxa[name], MISSING) for name in missing]
     dropped_path = directory / settings.DROPPED_FILES
     with open(dropped_path, "w", encoding="utf-8", newline="") as out:
         writer = csv.writer(out, delimiter="\t", lineterminator="\n")
@@ -151,7 +218,7 @@ def plan(directory: Path, sources: dict, selection: Selection) -> list[str]:
         writer.writerows(dropped)
 
     print(
-        f"{len(selection.rows)} of {selection.total} files have a species of the scope; "
+        f"{len(selection.files)} of {selection.total} files have a species of the scope; "
         f"their rows are in {table}"
     )
     counts = Counter(reason for _, _, reason in dropped)
@@ -166,4 +233,4 @@ def plan(directory: Path, sources: dict, selection: Selection) -> list[str]:
         f"they are listed in {dropped_path}"
     )
     print(f"{len(needed)} files need annotating")
-    return needed
+    return needed, missing
