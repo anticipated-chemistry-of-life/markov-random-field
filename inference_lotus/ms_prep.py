@@ -15,13 +15,23 @@ Each data set then splits its runs by ionization mode. The label joins the chose
 conditions with ``-``. Whitespace and ``_`` inside a condition also become ``-``. acol
 rejects a filter label that holds either.
 
-Spaces in species and molecule names become underscores, as in the trees
-``data_prep.py`` writes. So names match the tree leaves exactly, and acol needs no
-naming rule of its own.
+A species name is cut to its first two words, genus and species, because the trees
+``data_prep.py`` writes end at the species rank: ``Prunus padus subsp. padus`` becomes
+``Prunus_padus``. Runs of two infraspecific taxa of one species thus land on the same
+leaf. Spaces in species and molecule names become underscores, as in those trees. So
+names match the tree leaves exactly, and acol needs no naming rule of its own.
 
 The script keeps every row. A feature's unknown weight scales with its number of rows,
 candidate or not, so acol must see the rows it later skips. The script reads every value
 as text, so a log density reaches acol exactly as feature-probabilities wrote it.
+
+``--max_log_ratio`` caps the log likelihood ratio, ``log_correct_density -
+log_incorrect_density``, which is all acol reads of the two densities. Far outside the
+data the two densities were fitted on, both are tiny and their ratio grows without bound
+(ratios up to e^252 in the Rosaceae export), so one such row decides its feature whatever
+the unknown weight is. A row above the cap gets ``log_incorrect_density`` raised to
+``log_correct_density`` minus the cap; ``log_correct_density`` and every row below the cap
+stay as written. Without the option nothing is capped.
 
 The export leaves both densities empty for a proposed structure the fitted model never
 calibrated. The script stops on such a row instead of writing it, because acol cannot
@@ -100,6 +110,23 @@ def check_complete(
         )
 
 
+def cap_log_ratio(ms_data: pl.DataFrame, max_log_ratio: float) -> pl.DataFrame:
+    """Raise log_incorrect_density where the log ratio exceeds the cap; other rows keep their text."""
+    log_correct = pl.col("log_correct_density").cast(pl.Float64)
+    above = (
+        log_correct - pl.col("log_incorrect_density").cast(pl.Float64)
+    ) > max_log_ratio
+    n_capped = ms_data.select(above.sum()).item()
+    print(
+        f"capped {n_capped} of {ms_data.height} rows at a log ratio of {max_log_ratio}"
+    )
+    return ms_data.with_columns(
+        log_incorrect_density=pl.when(above)
+        .then((log_correct - max_log_ratio).cast(pl.String))
+        .otherwise(pl.col("log_incorrect_density"))
+    )
+
+
 @click.command()
 @click.option(
     "--scores",
@@ -125,13 +152,29 @@ def check_complete(
         f"from {', '.join(CONDITIONS)}."
     ),
 )
-def main(scores: str, out: str, filter_by: list[str]) -> None:
+@click.option(
+    "--max_log_ratio",
+    type=click.FloatRange(min=0, min_open=True),
+    default=None,
+    help=(
+        "Cap on log_correct_density - log_incorrect_density, in nats. A row above it gets "
+        "log_incorrect_density raised to log_correct_density minus the cap. No cap if not given."
+    ),
+)
+def main(
+    scores: str, out: str, filter_by: list[str], max_log_ratio: float | None
+) -> None:
     ms_data = (
         pl.read_csv(scores, infer_schema=False)
         .select([*SCORES_TO_MS_DATA, *CONDITIONS])
         .rename(SCORES_TO_MS_DATA)
         .with_columns(
-            pl.col("species").str.replace_all(" ", "_"),
+            pl.col("species")
+            .str.strip_chars()
+            .str.split(" ")
+            .list.filter(pl.element() != "")
+            .list.head(2)
+            .list.join("_"),
             pl.col("molecule").str.replace_all(" ", "_"),
         )
     )
@@ -147,6 +190,8 @@ def main(scores: str, out: str, filter_by: list[str]) -> None:
         scores,
         f"lack a condition of the filter label ({', '.join(filter_by)}).",
     )
+    if max_log_ratio is not None:
+        ms_data = cap_log_ratio(ms_data, max_log_ratio)
     ms_data = ms_data.with_columns(filter_label(filter_by)).select(MS_DATA_HEADER)
     ms_data.write_csv(out, separator="\t")
     print(f"wrote {ms_data.height} rows to {out}")
