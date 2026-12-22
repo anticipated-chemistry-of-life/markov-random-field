@@ -64,7 +64,8 @@ def _plant(species: str, organism: str = "") -> list[str]:
 
 RECORDS = [
     _plant("Rosa canina"),
-    _plant("Rosa canina", organism="Rosa lutetiana var. glabra"),
+    _plant("Rosa canina", organism="Rosa lutetiana"),
+    _plant("Rosa canina", organism="Rosa magnifica var. magenta"),
     _plant("Rosa damascena"),
     _plant("Prunus x yedoensis"),
     _plant("Prunus avium"),

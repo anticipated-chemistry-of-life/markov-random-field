@@ -21,6 +21,8 @@ import pytest
         "× Rosa damascena",
         # A LOTUS organism name that is mapped to another species.
         "Rosa lutetiana",
+        # An infraspecific organism name, in full.
+        "Rosa magnifica var. magenta",
         # The species itself wins over the organism name that is mapped elsewhere.
         "Prunus avium",
     ],
@@ -42,6 +44,9 @@ def test_a_name_of_a_species_of_the_scope_selects_its_file(workspace, name):
         ("Rosa sp.", "genus-only"),
         ("Rosa 'Peace'", "genus-only"),
         ("Rubus vulgaris", "ambiguous"),
+        # LOTUS maps only one variety of this name, which says nothing of the rest.
+        ("Rosa magnifica", "not in the taxonomy"),
+        ("Rosa magnifica var. alba", "not in the taxonomy"),
     ],
 )
 def test_a_file_without_one_species_is_dropped_with_its_reason(workspace, name, reason):
