@@ -103,14 +103,21 @@ def collect_edges(
 
 
 def edges_to_tree(edges: set[tuple[str, str]]) -> pl.DataFrame:
-    edge_df = pl.DataFrame(list(edges), schema=["child", "parent"], orient="row")
+    """The edges as a tree table, one parent per child, sorted so a run is reproducible.
+
+    A child that LOTUS places under two parents keeps the alphabetically first. Taking the
+    first of the set's iteration order instead would change with Python's hash seed.
+    """
+    edge_df = pl.DataFrame(sorted(edges), schema=["child", "parent"], orient="row")
     # replace all whitespace with underscores
     edge_df = edge_df.with_columns(
         pl.col("child").str.replace_all(" ", "_"),
         pl.col("parent").str.replace_all(" ", "_"),
         pl.lit(0.5).alias("branch_length"),
     )
-    return edge_df.unique(subset="child", keep="first")
+    return edge_df.sort("child", "parent").unique(
+        subset="child", keep="first", maintain_order=True
+    )
 
 
 def subtree(tree: pl.DataFrame, root: str) -> pl.DataFrame:
@@ -153,7 +160,9 @@ def paper_counts(
     """
     counts = frame[level_column].drop_nulls().value_counts(sort=True)
     counts = counts.with_columns(pl.col(level_column).str.replace_all(" ", "_"))
-    return counts.filter(pl.col(level_column).is_in(valid_nodes))
+    counts = counts.filter(pl.col(level_column).is_in(valid_nodes))
+    # Ties in the count break by name, so the file is the same from run to run.
+    return counts.sort(["count", level_column], descending=[True, False])
 
 
 @click.command()
@@ -237,7 +246,7 @@ def main(taxon_level: str, molecule_level: str, species_subtree: str | None) -> 
     lotus_subset = lotus_subset.filter(
         pl.col("molecules").is_in(edge_df_molecules["child"].to_list())
         & pl.col("species").is_in(edge_df_species["child"].to_list())
-    )
+    ).sort("species", "molecules")
     lotus_subset.write_csv("lotus.tsv", separator="\t")
 
 
