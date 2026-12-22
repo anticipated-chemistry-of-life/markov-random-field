@@ -4,6 +4,9 @@ An inference directory holds two JSON files. The request file is written first a
 was asked for, so the name alone can finish an interrupted preparation. The settings file is
 written last: it repeats the request, adds the derived values, and marks the preparation as
 complete.
+
+Each launch of an inference has its own directory below it, with a record of its options and
+the output of `acol`.
 """
 
 import json
@@ -21,6 +24,10 @@ DROPPED_FILES = "dropped_files.tsv"
 MS_DATA = "ms_data.tsv"
 REQUEST = "request.json"
 SETTINGS = "settings.json"
+LAUNCHES = "launches"
+LAUNCH_RECORD = "launch.json"
+# `acol` starts the name of every output file with this.
+OUTPUT_PREFIX = "acol"
 
 # The prior on the LOTUS false-record rate epsilon is Beta(4, 4 / mean). A manual check of
 # LOTUS found 97 of 100 records true (Rutz et al. 2022, eLife 11:e70780). The mean spreads
@@ -31,7 +38,21 @@ FALSE_RECORD_SHARE = 0.03
 
 def inferences_dir() -> Path:
     """The directory that holds one directory per inference. `ACOL_INFERENCES_DIR` moves it."""
-    return Path(os.environ.get("ACOL_INFERENCES_DIR") or REPOSITORY / "inferences")
+    return Path(
+        os.environ.get("ACOL_INFERENCES_DIR") or REPOSITORY / "inferences"
+    ).absolute()
+
+
+def inference_dir(inference: str) -> Path:
+    return inferences_dir() / inference
+
+
+def launches_dir(inference: str) -> Path:
+    return inference_dir(inference) / LAUNCHES
+
+
+def launch_dir(inference: str, launch: str) -> Path:
+    return launches_dir(inference) / launch
 
 
 def cache_dir() -> Path:

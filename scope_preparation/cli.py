@@ -3,13 +3,14 @@
 import click
 
 from scope_preparation.feature_probabilities import FeatureProbabilitiesError
+from scope_preparation.launch import DEFAULT_ITERATIONS, LaunchError, launch
 from scope_preparation.mass_spec import CONDITIONS, MassSpecError
 from scope_preparation.prepare import PreparationError, prepare
 from scope_preparation.scope import ScopeError
 
 
-def _inference_name(context: click.Context, parameter: click.Parameter, name: str):
-    if name in ("", ".", "..") or "/" in name:
+def _directory_name(context: click.Context, parameter: click.Parameter, name: str | None):
+    if name is not None and (name in ("", ".", "..") or "/" in name):
         raise click.BadParameter("the name must be one directory name")
     return name
 
@@ -35,7 +36,7 @@ def cli() -> None:
 
 
 @cli.command("prepare")
-@click.argument("name", callback=_inference_name)
+@click.argument("name", callback=_directory_name)
 @click.option(
     "--taxon",
     "taxa",
@@ -114,6 +115,43 @@ def prepare_command(
         FeatureProbabilitiesError,
         MassSpecError,
     ) as error:
+        raise click.ClickException(str(error)) from error
+
+
+@cli.command("launch")
+@click.argument("name", callback=_directory_name)
+@click.option(
+    "--launch",
+    "launch_name",
+    callback=_directory_name,
+    help="Name of this launch. The default is its start time.",
+)
+@click.option(
+    "--iterations",
+    type=click.IntRange(min=1),
+    default=DEFAULT_ITERATIONS,
+    show_default=True,
+)
+@click.option("--threads", type=click.IntRange(min=1), help="The default is every core.")
+@click.option("--seed", type=click.IntRange(min=0), help="The default is a new seed.")
+@click.option("--tau", type=float, help="Outside rate. Mass-spec data only.")
+@click.option("--rho", type=float, help="Unknown rate. Mass-spec data only.")
+def launch_command(
+    name: str,
+    launch_name: str | None,
+    iterations: int,
+    threads: int | None,
+    seed: int | None,
+    tau: float | None,
+    rho: float | None,
+) -> None:
+    """Run the chain on the prepared inference NAME.
+
+    The output goes to inferences/NAME/launches/LAUNCH/.
+    """
+    try:
+        launch(name, launch_name, iterations, threads, seed, tau, rho)
+    except LaunchError as error:
         raise click.ClickException(str(error)) from error
 
 

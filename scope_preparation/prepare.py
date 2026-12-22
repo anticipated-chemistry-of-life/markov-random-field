@@ -76,7 +76,7 @@ def prepare(
     plan_only: bool,
     choices: dict,
 ) -> Path:
-    directory = settings.inferences_dir() / name
+    directory = settings.inference_dir(name)
     request = _recorded_request(directory, taxa, lotus_only, sources, choices)
     new = request is None
     if new:

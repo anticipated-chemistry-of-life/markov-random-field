@@ -15,7 +15,8 @@
 #                                      list the mzML files of the scope, starting no SIRIUS
 #   pixi run prepare NAME --taxon TAXON
 #                                      annotate what is missing and add the mass-spec data
-#   pixi run prepare-test              test scope preparation
+#   pixi run launch NAME               run the chain on a prepared inference
+#   pixi run prepare-test              test scope preparation and launching
 #
 # PRESET is a preset from CMakePresets.json, named <mode>-<sources>, and it
 # decides everything about the build:
@@ -175,6 +176,10 @@ pytest = ">=8"
 [feature.prepare.tasks.prepare]
 cmd = "python -m scope_preparation.cli prepare"
 description = "Write inferences/<name> from an inference scope (arguments: NAME --taxon TAXON [--lotus-only | --plan])."
+
+[feature.prepare.tasks.launch]
+cmd = "python -m scope_preparation.cli launch"
+description = "Build acol and run it on a prepared inference (arguments: NAME [--launch L] [--iterations N] [--threads N] [--seed N])."
 
 [feature.prepare.tasks.prepare-test]
 cmd = "python -m pytest scope_preparation/tests"
