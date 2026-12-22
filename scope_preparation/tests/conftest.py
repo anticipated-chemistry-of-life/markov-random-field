@@ -50,7 +50,7 @@ RECORDS = [
 # file, one a line. The content of an mzML file names its SIRIUS run, so two files with equal
 # bytes share one run. `runs.json` there says what each run holds.
 FAKE_UV = """#!{python}
-import csv, json, sys
+import csv, json, os, signal, sys
 from pathlib import Path
 
 arguments = sys.argv[1:]
@@ -64,24 +64,53 @@ annotated = option("--db").read_text().split() if option("--db").exists() else [
 with open(option("--metadata-csv"), newline="") as f:
     names = [row["filename"] for row in csv.DictReader(f, delimiter="\\t")]
 present = [name for name in names if (option("--mzml-dir") / name).exists()]
+missing = [name for name in names if name not in present]
+
+
+def kill_preparation(step):
+    flag = Path("kill_at")
+    if flag.exists() and flag.read_text() == step:
+        flag.unlink()
+        os.kill(os.getppid(), signal.SIGKILL)
+        sys.exit(1)
+
 
 if command == "annotate":
     assert "--files-from-metadata" in arguments, arguments
     if "--plan" in arguments:
+        kill_preparation("plan")
         print("filename\\tstatus")
         for name in present:
             if name not in annotated:
                 print(name + "\\tneeds_sirius")
-        for name in names:
-            if name not in present:
-                print(name + "\\tmissing")
+        for name in missing:
+            print(name + "\\tmissing")
         sys.exit()
-    print("SIRIUS analyses", *present, flush=True)
-    if Path("annotate_fails").exists():
-        sys.exit("1 file(s) FAILED")
-    option("--db").write_text("\\n".join(sorted({{*annotated, *present}})))
-    sys.exit()
+    # A batch that stops before its first file: no login, a bad metadata row, ...
+    if Path("annotate_refuses").exists():
+        sys.exit("Error: " + Path("annotate_refuses").read_text())
+    failing = Path("failing").read_text().split() if Path("failing").exists() else []
+    failed = []
+    for name in present:
+        if name in annotated:
+            continue
+        with open("sirius.txt", "a") as log:
+            log.write(name + "\\n")
+        print("SIRIUS analyses", name, flush=True)
+        if name in failing:
+            failed.append(name)
+            continue
+        annotated.append(name)
+        option("--db").write_text("\\n".join(annotated))
+        kill_preparation("annotate")
+        if Path("annotate_killed").exists():
+            os.kill(os.getpid(), signal.SIGKILL)
+    print(f"annotate: processed {{len(present) - len(failed)}} mzML file(s)")
+    if failed:
+        print(f"{{len(failed)}} file(s) FAILED:", *failed, sep="\\n  - ")
+    sys.exit(1 if failed or missing else 0)
 
+kill_preparation("export")
 if Path("export_fails").exists() and Path("export_fails").read_text() in names:
     Path(option("--output")).write_text("species,extr")
     sys.exit("the export broke")
@@ -166,6 +195,11 @@ class Workspace:
         for file, (_, run) in files.items():
             (self.metadata.parent / file).write_text(run)
         self.database.write_text("\n".join(files))
+
+    def sirius_files(self) -> list[str]:
+        """The files that SIRIUS was started on, in order."""
+        path = self.features / "sirius.txt"
+        return path.read_text().split() if path.exists() else []
 
     def calls(self) -> list[str]:
         """The commands run in feature-probabilities, `annotate --plan` apart."""

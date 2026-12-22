@@ -8,8 +8,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -20,6 +22,9 @@ from scope_preparation import matching, settings
 FILENAME_COLUMN = "filename"
 TAXON_COLUMN = "taxon_scientific_name"
 MISSING = "mzML missing from disk"
+FAILED = "SIRIUS annotation failed"
+# How the summary of `annotate` begins, which it prints when it has been through every file.
+BATCH_SUMMARY = "annotate: processed "
 
 
 class FeatureProbabilitiesError(Exception):
@@ -167,19 +172,41 @@ def _annotate_plan(sources: dict, table: Path) -> list[tuple[str, str]]:
 def annotate(sources: dict, table: Path) -> None:
     """Annotate the files that `table` names. This starts SIRIUS and can take hours.
 
-    The command writes to the terminal of this process, so its output is seen as it comes.
+    The command may fail on single files and go on. It exits non-zero then, as it does when
+    it cannot work at all, so its status does not tell the two apart. Only a command that went
+    through its whole batch prints the summary, and without one this raises.
     """
     repository = _repository(sources)
-    sys.stdout.flush()
-    done = subprocess.run(
-        annotate_command(sources, table.resolve()),
-        cwd=repository,
-        env={**os.environ, "PYTHONUNBUFFERED": "1"},
-    )
-    if done.returncode:
+    command = annotate_command(sources, table.resolve())
+    # A file and not a pipe: SIRIUS inherits stdout, and would hold a pipe open if it
+    # outlived `annotate`.
+    with tempfile.NamedTemporaryFile(prefix="annotate-") as log:
+        with open(log.name, encoding="utf-8", errors="replace") as output:
+            process = subprocess.Popen(
+                command,
+                cwd=repository,
+                stdout=log,
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            )
+            try:
+                running = True
+                while running:
+                    running = process.poll() is None
+                    sys.stdout.write(output.read())
+                    sys.stdout.flush()
+                    if running:
+                        time.sleep(0.2)
+            except BaseException:
+                process.kill()
+                raise
+            output.seek(0)
+            finished = any(line.startswith(BATCH_SUMMARY) for line in output)
+    if process.returncode and not finished:
         raise FeatureProbabilitiesError(
-            f"annotate failed with status {done.returncode}; see its output above. The "
-            "runs that it finished are kept. Prepare this inference again by its name."
+            f"annotate stopped with status {process.returncode} before the end of its "
+            "batch; see its output above. This is not a failure of single files, so "
+            "--allow-missing does not pass over it. The runs that it finished are kept. "
+            "Fix the cause and prepare this inference again by its name."
         )
 
 
@@ -191,6 +218,24 @@ def export_scores(sources: dict, table: Path, output: Path) -> dict:
         sources, "export-scores", table.resolve(), "--output", str(output.resolve())
     )
     return json.loads(_output_of(sources, command))
+
+
+def _write_dropped(
+    directory: Path, selection: Selection, left_out: dict[str, str]
+) -> list[tuple[str, str, str]]:
+    """List the files without a species and those of the scope that are `left_out`, which
+    maps a filename to its reason. Gives the rows of the list.
+    """
+    taxa = {file.filename: file.taxon for file in selection.files}
+    dropped = selection.dropped + [
+        (name, taxa[name], reason) for name, reason in left_out.items()
+    ]
+    path = directory / settings.DROPPED_FILES
+    with open(path, "w", encoding="utf-8", newline="") as out:
+        writer = csv.writer(out, delimiter="\t", lineterminator="\n")
+        writer.writerow([FILENAME_COLUMN, TAXON_COLUMN, "reason"])
+        writer.writerows(dropped)
+    return dropped
 
 
 def plan(
@@ -208,14 +253,9 @@ def plan(
     statuses = _annotate_plan(sources, table)
     needed = [name for name, status in statuses if status == "needs_sirius"]
 
-    taxa = {file.filename: file.taxon for file in selection.files}
     missing = [name for name, status in statuses if status == "missing"]
-    dropped = selection.dropped + [(name, taxa[name], MISSING) for name in missing]
+    dropped = _write_dropped(directory, selection, dict.fromkeys(missing, MISSING))
     dropped_path = directory / settings.DROPPED_FILES
-    with open(dropped_path, "w", encoding="utf-8", newline="") as out:
-        writer = csv.writer(out, delimiter="\t", lineterminator="\n")
-        writer.writerow([FILENAME_COLUMN, TAXON_COLUMN, "reason"])
-        writer.writerows(dropped)
 
     print(
         f"{len(selection.files)} of {selection.total} files have a species of the scope; "
@@ -234,3 +274,63 @@ def plan(
     )
     print(f"{len(needed)} files need annotating")
     return needed, missing
+
+
+def leave_out(
+    directory: Path, sources: dict, selection: Selection, names: set[str]
+) -> tuple[Selection, Path]:
+    """`selection` without the files `names`, and the metadata table of what is left."""
+    table = scope_table(directory, sources)
+    if not names:
+        return selection, table
+    kept = [file for file in selection.files if file.filename not in names]
+    table = table.with_name("metadata_kept" + table.suffix)
+    write_table(table, selection.header, kept)
+    return replace(selection, files=kept), table
+
+
+def _without_run_message(files: dict[str, str]) -> str:
+    listed = "".join(f"\n  {name} ({reason})" for name, reason in files.items())
+    return (
+        f"{len(files)} files of the scope cannot be used:{listed}\n"
+        "Fix the cause and prepare this inference again by its name, which annotates only "
+        "what is still without a SIRIUS run, or pass --allow-missing to go on without them."
+    )
+
+
+def annotate_scope(
+    directory: Path,
+    sources: dict,
+    selection: Selection,
+    needed: list[str],
+    missing: list[str],
+    allow_missing: bool,
+) -> dict[str, str]:
+    """Annotate what `plan` found `needed`, and give the files of the scope that are left
+    without a SIRIUS run, each with its reason. Without `allow_missing` there is none: this
+    raises and names them.
+
+    With `allow_missing`, a file that SIRIUS already failed on is not tried again.
+    """
+    left_out = dict.fromkeys(missing, MISSING)
+    # Stop before hours of SIRIUS while a file can still be put back.
+    if left_out and not allow_missing:
+        raise FeatureProbabilitiesError(_without_run_message(left_out))
+
+    record = directory / settings.FAILED_FILES
+    failed_before = set()
+    if allow_missing and record.exists():
+        failed_before = set(settings.read_json(record)["files"]) & set(needed)
+    if set(needed) - failed_before:
+        _, table = leave_out(directory, sources, selection, failed_before)
+        annotate(sources, table)
+        statuses = _annotate_plan(sources, scope_table(directory, sources))
+        needed = [name for name, status in statuses if status == "needs_sirius"]
+        missing = [name for name, status in statuses if status == "missing"]
+        settings.write_json(record, {"files": needed})
+
+    left_out = dict.fromkeys(needed, FAILED) | dict.fromkeys(missing, MISSING)
+    if left_out and not allow_missing:
+        raise FeatureProbabilitiesError(_without_run_message(left_out))
+    _write_dropped(directory, selection, left_out)
+    return left_out

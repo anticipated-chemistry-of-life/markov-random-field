@@ -139,7 +139,7 @@ def test_the_overrides_are_recorded_and_the_name_alone_takes_them(workspace, tmp
     assert other.exit_code != 0
     assert "another request" in other.output
     # So does one option that the name alone contradicts.
-    other = workspace.prepare("roses", "--plan", "--db", str(workspace.database))
+    other = workspace.prepare("roses", "--plan", "--metadata", str(workspace.metadata))
     assert other.exit_code != 0
     assert "another request" in other.output
 

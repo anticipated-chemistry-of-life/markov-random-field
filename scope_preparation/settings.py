@@ -19,6 +19,8 @@ SPECIES_PAPER_COUNTS = "species_paper_counts.tsv"
 MOLECULE_PAPER_COUNTS = "molecules_paper_counts.tsv"
 DROPPED_FILES = "dropped_files.tsv"
 MS_DATA = "ms_data.tsv"
+# The files that the last whole batch of `annotate` left without a SIRIUS run.
+FAILED_FILES = "failed_files.json"
 REQUEST = "request.json"
 SETTINGS = "settings.json"
 
