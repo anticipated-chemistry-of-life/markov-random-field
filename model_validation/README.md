@@ -466,43 +466,60 @@ uv run python validate_replicates.py rung2_pin_field \
 
 ## Inputs for real data
 
-`inference_lotus/run.sh` runs `acol` on the real data. Two of its inputs are set from
-outside sources, and one is a plug-in value from a pilot run.
+`pixi run prepare` and `pixi run launch` ([README](../README.md#inferring-on-real-data)) run
+`acol` on the real data. `prepare` derives the prior on ε from the scope. `launch` takes two
+rates: ρ, an input with a default, and τ, a plug-in value from a pilot run.
 
 ### The prior on ε
 
-`run.sh` passes `--epsilon_prior_parameters 4,1.5e6`, a prior with mean 4 / (4 + 1.5·10⁶) ≈
-2.7·10⁻⁶. Its source is the LOTUS manual check (Rutz et al. 2022, eLife 11:e70780): 97 of
-100 checked records were true, so the false share has the posterior Beta(4, 98) under a
-uniform prior. Its mode, 3 / 100, times 313,075 records over about 3.51·10⁹ cells
-(24,787 species leaves × 141,619 molecule leaves) is 2.7·10⁻⁶. The prior takes only the shape
-4 from Beta(4, 98) and sets β so that its mean is this mode-derived value; a rescaled mean of
-Beta(4, 98) would be 3.5·10⁻⁶. The value is a lower bound on ε: the check asks whether the
-cited paper reports the pair, not whether the paper is right.
+The prior on ε is Beta(4, 4 / mean), with
 
-A 128 × 128 scenario at this ε has on average 16,384 × 2.7·10⁻⁶ ≈ 0.04 false records, so
+mean = 0.03 × records ÷ (species leaves × molecule leaves),
+
+and the chain starts at the mean. `prepare` computes it from the counts of the scope and writes
+both to `settings.json`, so the prior always fits the data. `launch` passes them as
+`--epsilon_prior_parameters` and `--epsilon`. The chain starts at the prior mean because it moves
+slowly under this prior from the `acol` default start, 0.001. For Rosaceae the mean is
+2.95·10⁻⁶ and β is 1.36·10⁶.
+
+The 0.03 comes from the LOTUS manual check (Rutz et al. 2022, eLife 11:e70780): 97 of 100
+checked records were true, so the false share has the posterior Beta(4, 98) under a uniform
+prior. Its mode is 3 / 100. That share of the records, spread over every cell of the field, is
+the mean. The prior takes only the shape 4 from Beta(4, 98) and sets β so that its mean is this
+mode-derived value; a mean taken from the mean of Beta(4, 98) would be higher by about a third.
+The value is a lower bound on ε: the check asks whether the cited paper reports the pair, not
+whether the paper is right.
+
+A 128 × 128 scenario at ε ≈ 3·10⁻⁶ has on average 16,384 × 3·10⁻⁶ ≈ 0.05 false records, so
 almost every such scenario has none. A scenario at the real ε therefore tests only the
 prior: the data hold nothing for the posterior on ε to recover.
 
 ### The outside rate τ
 
 No data set measures τ ([ADR-0020](../docs/adr/0020-outside-structures-enter-the-unknown-weight-by-likelihood-ratio.md)),
-and `run.sh` stops unless `ACOL_MS_OUTSIDE_RATE` is set. Set it by plug-in:
+so it has no default, and `launch` refuses mass-spec data without `--tau`. Set it by plug-in:
 
-1. Run a pilot at τ = 0.1.
+1. Run a pilot at τ = 0.1: `pixi run launch NAME --tau 0.1 --launch pilot`.
 2. For each in-tree candidate of each feature, a molecule leaf m listed for a feature of a
    run of species s, take its detection odds from the pilot's posterior means: q_m / (1 − q_m),
    with q_m the filter probability of m, if Y_sm = 1 and κ / (1 − κ) if Y_sm = 0, weighted by
    P(Y_sm = 1).
-3. Set τ to the mean of these odds over all in-tree candidates, and run at that τ.
-4. Check the result against runs at τ ∈ {0.01, 0.1, 1}. A field or assignment posterior that
-   moves much across these values is set by τ, not by the data.
+3. Set τ to the mean of these odds over all in-tree candidates, and run at that τ:
+   `pixi run launch NAME --tau TAU --launch final`.
+4. Check the result against launches at τ ∈ {0.01, 0.1, 1}; the pilot is the one at 0.1:
+   `pixi run launch NAME --tau 0.01 --launch tau-0.01` and
+   `pixi run launch NAME --tau 1 --launch tau-1`. A field or assignment posterior that moves
+   much across these values is set by τ, not by the data.
 
 ### The unknown rate ρ
 
-The ρ of `run.sh` (`ACOL_MS_UNKNOWN_RATE`) is an input as well. Its source is the refit of
-c = ρ·n_f in feature-probabilities (`evaluate-calibration`), which is pending. Every
-held-out feature there has a molecule, so the refit is a lower bound on ρ (ADR-0020).
+ρ is the unknown molecule's weight per structure proposed for a feature
+([ADR-0018](../docs/adr/0018-mass-spec-candidates-enter-by-likelihood-ratio.md)). It is an
+input, not an estimate. `launch` defaults to 1.4, and `--rho` changes it. 1.4 is 122, the
+unknown weight that ADR-0018 reads off the held-out odds, over the mean of about 87 rows per
+feature there. Its source is to be the refit of c = ρ·n_f in feature-probabilities
+(`evaluate-calibration`), with outside structures counted as listed. That refit is pending.
+Every held-out feature there has a molecule, so the refit is a lower bound on ρ (ADR-0020).
 
 ## The mixing cost of dropping the block update
 
