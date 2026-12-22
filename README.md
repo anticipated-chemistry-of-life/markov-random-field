@@ -142,7 +142,8 @@ build uses is decided in `cmake/toolchain.cmake`, which the presets name, so a p
 
 ```bash
 pixi run bench                                     # synthetic LOTUS-shaped trees at 1/10 scale
-pixi run bench -- --species inference_lotus/species.tsv --molecules inference_lotus/molecules.tsv --threads 32
+pixi run prepare lotus --all --lotus-only          # writes the full LOTUS trees
+pixi run bench -- --species inferences/lotus/species.tsv --molecules inferences/lotus/molecules.tsv --threads 32
 ```
 
 `bench/dense_storage_bench.cpp` runs one chain four times: on `TStorageYDense`/`TStorageZDense`
@@ -185,3 +186,84 @@ cmake --build --preset debug-ls
 
 A preset puts its output in `build/<preset>`; `-B` puts it somewhere else.
 `cmake/toolchain.cmake` still chooses the compiler, because `CMakePresets.json` names it.
+
+## Inferring on real data
+
+Three tasks take an **inference scope**, a set of species, to an annotated posterior. No script is
+copied or edited.
+
+```bash
+pixi run prepare rosaceae --taxon Rosaceae                 # write inferences/rosaceae
+pixi run launch rosaceae --tau 0.1 --launch pilot          # run acol on it
+pixi run annotate-posterior rosaceae --launch pilot        # add lineages and SMILES
+```
+
+`pixi run prepare --help`, `pixi run launch --help` and `pixi run annotate-posterior --help` list
+every option.
+
+### Preparing
+
+```bash
+pixi run prepare rosaceae --taxon Rosaceae
+pixi run prepare roses --taxon "Rosa canina" --taxon Rubus
+pixi run prepare roses-by-rank --taxon family:Rosaceae
+pixi run prepare lotus --all --lotus-only
+```
+
+A taxon of any rank stands for every LOTUS species below it. Repeat `--taxon` for several; `--all`
+selects all of LOTUS. A name that LOTUS uses at two ranks is refused. Write it then as `RANK:NAME`,
+with one of `domain`, `kingdom`, `phylum`, `class`, `order`, `family`, `tribe`, `genus` or
+`species`.
+
+A preparation with mass-spec data needs [`uv`](https://docs.astral.sh/uv/) and the
+[`feature-probabilities`](https://github.com/anticipated-chemistry-of-life/feature-probabilities)
+repository next to this one. It takes the mzML files of the scope's species, annotates with SIRIUS
+those that the annotation database does not hold yet, and writes `ms_data.tsv`.
+`--feature-probabilities`, `--metadata` and `--db` replace the directory, the metadata table and the
+database. `--filter-by` and `--max-log-ratio` change how `ms_data.tsv` is written.
+`--lotus-only` prepares without mass-spec data.
+
+```bash
+pixi run prepare rosaceae --taxon Rosaceae --plan          # count and list the files, start no SIRIUS
+pixi run prepare rosaceae                                  # finish the unfinished preparation
+pixi run prepare rosaceae --db /path/to/database.duckdb    # ... with a database annotated elsewhere
+pixi run prepare rosaceae --allow-missing                  # ... without the files that fail
+```
+
+`--plan` lists the files of the scope, the files it drops and why, and how many files need
+annotating. It stops there.
+
+The name alone resumes an interrupted or stopped preparation with every recorded option. A scope
+given again must come with the same options as before, defaults included, or it is refused. Only
+`--db` and `--feature-probabilities` may change, on a rerun by name of an unfinished inference.
+
+A file that is missing from disk, or that SIRIUS fails on, stops the preparation.
+`--allow-missing` finishes without those files and records them in `settings.json`.
+
+`inferences/<name>/` holds the trees, the paper counts, the LOTUS records, the mass-spec data and
+`settings.json`. `settings.json` is written last, so a directory with it is complete.
+
+### Launching
+
+```bash
+pixi run launch rosaceae --tau 0.1                         # with mass-spec data
+pixi run launch lotus                                      # LOTUS only
+pixi run launch rosaceae --tau 0.1 --rho 2 --iterations 5000 --threads 32 --seed 1 --launch rho-2
+```
+
+`launch` builds the release preset that the inference needs and runs `acol infer`. `--tau` is
+required with mass-spec data and refused without it. `--rho` defaults to 1.4 and `--iterations` to
+10,000. Each launch writes to its own directory, `inferences/<name>/launches/<launch>/`, and never
+overwrites one. Without `--launch`, the start time names it.
+[model_validation/README.md](model_validation/README.md#inputs-for-real-data) says how to choose τ
+and where the priors come from.
+
+### Annotating the posterior
+
+```bash
+pixi run annotate-posterior rosaceae --launch pilot
+```
+
+This writes `acol_Y_posterior_annotated.tsv` next to the posterior. It keeps the pairs with a
+`fraction_of_one` above 0.8, and adds the species lineage, the SMILES, the NPClassifier ranks and
+whether LOTUS already records the pair.
