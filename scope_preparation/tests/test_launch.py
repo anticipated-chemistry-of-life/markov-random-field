@@ -26,6 +26,8 @@ LOTUS_ONLY = {
     "epsilon": {"prior_alpha": 4, "prior_beta": 1360000.0, "start": 2.95e-06},
 }
 
+WITH_MASS_SPEC = {**LOTUS_ONLY, "options": {"lotus_only": False}}
+
 REPOSITORY = Path(__file__).resolve().parents[2]
 
 
@@ -186,14 +188,63 @@ def test_a_lotus_only_inference_takes_no_mass_spec_rate(launch, option):
     assert launch.calls() == []
 
 
-def test_a_mass_spec_inference_is_not_launched_without_its_data(launch):
-    with_mass_spec = {**LOTUS_ONLY, "options": {"lotus_only": False}}
-    (launch.inference / "settings.json").write_text(json.dumps(with_mass_spec))
+def _with_mass_spec(launch):
+    (launch.inference / "settings.json").write_text(json.dumps(WITH_MASS_SPEC))
 
-    result = launch("rosaceae", "--tau", "0.1")
+
+def test_a_mass_spec_inference_is_launched_with_the_release_of_both_sources(launch):
+    _with_mass_spec(launch)
+
+    result = launch("rosaceae", "--launch", "pilot", "--tau", "0.1")
+
+    assert result.exit_code == 0, result.output
+    build, acol = launch.calls()
+    assert build[-2:] == ["build", "release-lm"]
+    assert acol[5] == str(REPOSITORY / "build/release-lm/acol")
+    options = _options(acol)
+    assert options["--lotus"] == str(launch.inference / "lotus.tsv")
+    assert options["--ms_data"] == str(launch.inference / "ms_data.tsv")
+    assert options["--ms_outside_rate"] == "0.1"
+    assert options["--ms_unknown_rate"] == "1.4"
+    record = json.loads((launch.launches / "pilot" / "launch.json").read_text())
+    assert (record["preset"], record["tau"], record["rho"]) == ("release-lm", 0.1, 1.4)
+
+
+def test_rho_is_set_per_launch_and_recorded(launch):
+    _with_mass_spec(launch)
+
+    result = launch("rosaceae", "--launch", "pilot", "--tau", "0", "--rho", "2.5")
+
+    assert result.exit_code == 0, result.output
+    options = _options(launch.calls()[-1])
+    assert (options["--ms_outside_rate"], options["--ms_unknown_rate"]) == ("0.0", "2.5")
+    record = json.loads((launch.launches / "pilot" / "launch.json").read_text())
+    assert (record["tau"], record["rho"]) == (0.0, 2.5)
+
+
+def test_a_mass_spec_inference_is_not_launched_without_tau(launch):
+    _with_mass_spec(launch)
+
+    result = launch("rosaceae", "--rho", "2.5")
 
     assert result.exit_code != 0
-    assert "mass-spec" in result.output
+    assert "--tau" in result.output
+    assert "No data set measures" in result.output
+    assert 'model_validation/README.md, "Inputs for real data"' in result.output
+    assert not launch.launches.exists()
+    assert launch.calls() == []
+
+
+@pytest.mark.parametrize(
+    "rates", [("--tau", "-0.1"), ("--tau", "0.1", "--rho", "0")]
+)
+def test_a_rate_that_acol_refuses_is_refused_before_the_build(launch, rates):
+    _with_mass_spec(launch)
+
+    result = launch("rosaceae", *rates)
+
+    assert result.exit_code != 0
+    assert not launch.launches.exists()
     assert launch.calls() == []
 
 

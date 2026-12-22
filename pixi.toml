@@ -15,7 +15,8 @@
 #                                      list the mzML files of the scope, starting no SIRIUS
 #   pixi run prepare NAME --taxon TAXON
 #                                      annotate what is missing and add the mass-spec data
-#   pixi run launch NAME               run the chain on a prepared inference
+#   pixi run launch NAME [--tau TAU]   run the chain on a prepared inference; mass-spec data
+#                                      needs the outside rate TAU
 #   pixi run annotate-posterior NAME --launch LAUNCH
 #                                      add lineages and SMILES to the Y posterior of a launch
 #   pixi run prepare-test              test scope preparation and launching
@@ -181,7 +182,7 @@ description = "Write inferences/<name> from an inference scope (arguments: NAME,
 
 [feature.prepare.tasks.launch]
 cmd = "python -m scope_preparation.cli launch"
-description = "Build acol and run it on a prepared inference (arguments: NAME [--launch L] [--iterations N] [--threads N] [--seed N])."
+description = "Build acol and run it on a prepared inference (arguments: NAME [--tau T (required with mass-spec data)] [--rho R] [--launch L] [--iterations N] [--threads N] [--seed N])."
 
 [feature.prepare.tasks.annotate-posterior]
 cmd = "python -m scope_preparation.cli annotate-posterior"
