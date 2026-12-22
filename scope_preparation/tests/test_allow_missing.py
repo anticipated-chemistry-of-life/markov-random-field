@@ -185,14 +185,53 @@ def test_a_rerun_takes_another_feature_probabilities_directory(workspace, tmp_pa
     assert _settings(workspace)["mass_spec"]["feature_probabilities"] == str(moved)
 
 
-def test_a_rerun_refuses_another_metadata_table(workspace, tmp_path):
+def test_a_rerun_by_name_takes_another_metadata_table(workspace, tmp_path):
     workspace.annotated(FILES)
     assert _start(workspace, "--plan").exit_code == 0
 
-    result = workspace.prepare("roses", "--metadata", str(tmp_path / "other.tsv"))
+    other = tmp_path / "other"
+    shutil.copytree(workspace.metadata.parent, other)
+    table = (other / workspace.metadata.name).rename(other / "table.csv")
+    table.write_text(table.read_text().replace("\t", ","))
 
-    assert result.exit_code != 0
-    assert "another request" in result.output
+    result = workspace.prepare("roses", "--metadata", str(table), "--plan")
+
+    assert result.exit_code == 0, result.output
+    # The table of the earlier request is gone.
+    assert (_out(workspace) / "metadata.csv").exists()
+    assert not (_out(workspace) / "metadata.tsv").exists()
+
+
+def test_the_files_that_are_not_tried_again_are_named(workspace):
+    _unannotated(workspace, failing=["b.mzML"])
+    assert _start(workspace).exit_code != 0
+
+    result = workspace.prepare("roses", "--allow-missing")
+
+    assert result.exit_code == 0, result.output
+    assert "not tried again" in result.output
+    assert "\n  b.mzML" in result.output
+    assert str(_out(workspace) / "failed_files.json") in result.output
+
+
+@pytest.mark.parametrize("moved", ["--db", "--feature-probabilities"])
+def test_a_failure_recorded_for_other_sources_is_tried_again(workspace, tmp_path, moved):
+    _unannotated(workspace, failing=["b.mzML"])
+    assert _start(workspace).exit_code != 0
+    (workspace.features / "failing").unlink()
+    if moved == "--db":
+        other = tmp_path / "other.duckdb"
+        other.write_text("a.mzML")
+        ran = workspace.features
+    else:
+        other = ran = tmp_path / "moved"
+        shutil.copytree(workspace.features, other)
+
+    result = workspace.prepare("roses", moved, str(other), "--allow-missing")
+
+    assert result.exit_code == 0, result.output
+    assert (ran / "sirius.txt").read_text().split()[-1] == "b.mzML"
+    assert _settings(workspace)["left_out"] == []
 
 
 @pytest.mark.parametrize("step", ["plan", "annotate", "export"])

@@ -223,6 +223,10 @@ those that the annotation database does not hold yet, and writes `ms_data.tsv`.
 database. `--filter-by` and `--max-log-ratio` change how `ms_data.tsv` is written.
 `--lotus-only` prepares without mass-spec data.
 
+A name in the metadata table matches a species by its genus and species words, also in another
+spelling of a hybrid, or as an organism name that LOTUS maps to that species. An organism name
+with an infraspecific part, such as a variety, counts as a whole only.
+
 ```bash
 pixi run prepare rosaceae --taxon Rosaceae --plan          # count and list the files, start no SIRIUS
 pixi run prepare rosaceae                                  # finish the unfinished preparation
@@ -231,14 +235,24 @@ pixi run prepare rosaceae --allow-missing                  # ... without the fil
 ```
 
 `--plan` lists the files of the scope, the files it drops and why, and how many files need
-annotating. It stops there.
+annotating. It writes their names to `files_to_annotate.txt` in the inference directory and stops
+there.
 
-The name alone resumes an interrupted or stopped preparation with every recorded option. A scope
-given again must come with the same options as before, defaults included, or it is refused. Only
-`--db` and `--feature-probabilities` may change, on a rerun by name of an unfinished inference.
+The name alone resumes an interrupted or stopped preparation with the recorded options, but for
+those that you give. With a scope, the command is a full request: every option that you leave out
+takes its default. An unfinished inference may change every option but its scope, so you can plan
+first and then add `--max-log-ratio`, `--lotus-only`, `--db` or `--metadata`. A finished inference
+refuses every change.
 
 A file that is missing from disk, or that SIRIUS fails on, stops the preparation.
-`--allow-missing` finishes without those files and records them in `settings.json`.
+`--allow-missing` finishes without those files and records them in `settings.json`. It is a
+permission for one run and is not remembered: give it again when you resume. A file that already
+failed with the same database and `feature-probabilities` directory is named and not tried again.
+Delete `failed_files.json` in the inference directory to retry it.
+
+The preparation exports the scores of the whole scope at once. `export-scores` refuses a run whose
+stored species, ionization mode, instrument type or extraction method differs from the metadata
+table, and says how to repair it.
 
 `inferences/<name>/` holds the trees, the paper counts, the LOTUS records, the mass-spec data and
 `settings.json`. `settings.json` is written last, so a directory with it is complete.

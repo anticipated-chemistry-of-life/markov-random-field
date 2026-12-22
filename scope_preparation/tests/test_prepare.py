@@ -6,27 +6,8 @@ from pathlib import Path
 
 import pytest
 
-LOTUS_NAME = "lotus-19360665-260413_frozen_metadata.csv.gz"
-LOTUS_COLUMNS = [
-    "structure_inchikey",
-    "structure_taxonomy_npclassifier_01pathway",
-    "structure_taxonomy_npclassifier_02superclass",
-    "structure_taxonomy_npclassifier_03class",
-    "organism_name",
-    "organism_taxonomy_01domain",
-    "organism_taxonomy_02kingdom",
-    "organism_taxonomy_03phylum",
-    "organism_taxonomy_04class",
-    "organism_taxonomy_05order",
-    "organism_taxonomy_06family",
-    "organism_taxonomy_07tribe",
-    "organism_taxonomy_08genus",
-    "organism_taxonomy_09species",
-    "reference_doi",
-    "structure_smiles_2D",
-]
+from conftest import LOTUS_COLUMNS, PLANT, lotus_record
 
-PLANT = ["Eukaryota", "Plantae", "Streptophyta", "Magnoliopsida"]
 ROSA = [*PLANT, "Rosales", "Rosaceae", "Roseae", "Rosa", "Rosa canina"]
 PRUNUS = [*PLANT, "Rosales", "Rosaceae", "NA", "Prunus", "Prunus avium"]
 # A record that names the genus only.
@@ -53,30 +34,14 @@ SPONGE = [
 ]
 
 
-def _record(
-    organism: list[str], molecule: str, npc: str, name: str = "", smiles: str = "C"
-) -> list[str]:
-    pathway = "Terpenoids" if npc == "Sterols" else "Alkaloids"
-    return [
-        f"{molecule}-ABCDEFGHIJ-N",
-        pathway,
-        "Steroids" if npc == "Sterols" else "Peptide alkaloids",
-        npc,
-        name or organism[-1] or organism[-2],
-        *organism,
-        "10.1/x",
-        smiles,
-    ]
-
-
 RECORDS = [
-    _record(ROSA, "AAAAAAAAAAAAAA", "Sterols"),
-    _record(ROSA, "AAAAAAAAAAAAAA", "Sterols", name="Rosa lutetiana"),
-    _record(ROSA, "BBBBBBBBBBBBBB", "Sterols"),
-    _record(PRUNUS, "AAAAAAAAAAAAAA", "Sterols"),
-    _record(ROSA_SP, "CCCCCCCCCCCCCC", "Cyclic peptides"),
-    _record(SKELETONWEED, "BBBBBBBBBBBBBB", "Sterols"),
-    _record(SPONGE, "DDDDDDDDDDDDDD", "Cyclic peptides"),
+    lotus_record(ROSA, "AAAAAAAAAAAAAA", "Sterols"),
+    lotus_record(ROSA, "AAAAAAAAAAAAAA", "Sterols", name="Rosa lutetiana"),
+    lotus_record(ROSA, "BBBBBBBBBBBBBB", "Sterols"),
+    lotus_record(PRUNUS, "AAAAAAAAAAAAAA", "Sterols"),
+    lotus_record(ROSA_SP, "CCCCCCCCCCCCCC", "Cyclic peptides"),
+    lotus_record(SKELETONWEED, "BBBBBBBBBBBBBB", "Sterols"),
+    lotus_record(SPONGE, "DDDDDDDDDDDDDD", "Cyclic peptides"),
 ]
 
 DATA_FILES = [

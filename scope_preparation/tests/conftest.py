@@ -14,21 +14,58 @@ import pytest
 from click.testing import CliRunner
 
 from scope_preparation.cli import cli
-from test_prepare import LOTUS_COLUMNS, LOTUS_NAME, PLANT, _record
+
+LOTUS_NAME = "lotus-19360665-260413_frozen_metadata.csv.gz"
+LOTUS_COLUMNS = [
+    "structure_inchikey",
+    "structure_taxonomy_npclassifier_01pathway",
+    "structure_taxonomy_npclassifier_02superclass",
+    "structure_taxonomy_npclassifier_03class",
+    "organism_name",
+    "organism_taxonomy_01domain",
+    "organism_taxonomy_02kingdom",
+    "organism_taxonomy_03phylum",
+    "organism_taxonomy_04class",
+    "organism_taxonomy_05order",
+    "organism_taxonomy_06family",
+    "organism_taxonomy_07tribe",
+    "organism_taxonomy_08genus",
+    "organism_taxonomy_09species",
+    "reference_doi",
+    "structure_smiles_2D",
+]
+
+PLANT = ["Eukaryota", "Plantae", "Streptophyta", "Magnoliopsida"]
+def lotus_record(
+    organism: list[str], molecule: str, npc: str, name: str = "", smiles: str = "C"
+) -> list[str]:
+    pathway = "Terpenoids" if npc == "Sterols" else "Alkaloids"
+    return [
+        f"{molecule}-ABCDEFGHIJ-N",
+        pathway,
+        "Steroids" if npc == "Sterols" else "Peptide alkaloids",
+        npc,
+        name or organism[-1] or organism[-2],
+        *organism,
+        "10.1/x",
+        smiles,
+    ]
+
 
 ROSACEAE = [*PLANT, "Rosales", "Rosaceae"]
 
 
 def _plant(species: str, organism: str = "") -> list[str]:
     genus = species.split()[0]
-    return _record(
+    return lotus_record(
         [*ROSACEAE, "", genus, species], "AAAAAAAAAAAAAA", "Sterols", name=organism
     )
 
 
 RECORDS = [
     _plant("Rosa canina"),
-    _plant("Rosa canina", organism="Rosa lutetiana var. glabra"),
+    _plant("Rosa canina", organism="Rosa lutetiana"),
+    _plant("Rosa canina", organism="Rosa magnifica var. magenta"),
     _plant("Rosa damascena"),
     _plant("Prunus x yedoensis"),
     _plant("Prunus avium"),
@@ -38,7 +75,7 @@ RECORDS = [
     # One organism name that LOTUS maps to two species.
     _plant("Rubus idaeus", organism="Rubus vulgaris"),
     _plant("Rubus caesius", organism="Rubus vulgaris"),
-    _record(
+    lotus_record(
         [*PLANT, "Asterales", "Asteraceae", "", "Bellis", "Bellis perennis"],
         "BBBBBBBBBBBBBB",
         "Sterols",
@@ -62,7 +99,9 @@ assert command in ("annotate", "export-scores"), arguments
 option = lambda name: Path(arguments[arguments.index(name) + 1])
 annotated = option("--db").read_text().split() if option("--db").exists() else []
 with open(option("--metadata-csv"), newline="") as f:
-    names = [row["filename"] for row in csv.DictReader(f, delimiter="\\t")]
+    delimiter = "\\t" if option("--metadata-csv").suffix == ".tsv" else ","
+    taxa = {{row["filename"]: row["taxon_scientific_name"] for row in csv.DictReader(f, delimiter=delimiter)}}
+names = list(taxa)
 present = [name for name in names if (option("--mzml-dir") / name).exists()]
 missing = [name for name in names if name not in present]
 
@@ -108,7 +147,7 @@ if command == "annotate":
     print(f"annotate: processed {{len(present) - len(failed)}} mzML file(s)")
     if failed:
         print(f"{{len(failed)}} file(s) FAILED:", *failed, sep="\\n  - ")
-    sys.exit(1 if failed or missing else 0)
+    sys.exit(3 if failed or missing else 0)
 
 kill_preparation("export")
 if Path("export_fails").exists() and Path("export_fails").read_text() in names:
@@ -127,9 +166,13 @@ header = [
 rows = []
 for run in used:
     content = runs[run]
+    # `annotate` stored the species that its table gave.
+    species = taxa[min(n for n in present if (option("--mzml-dir") / n).read_text() == run)]
     for feature, molecule, mode, instrument, method, correct, incorrect in content["rows"]:
-        rows.append([content["species"], content["extract"], run, mode, instrument, method,
+        rows.append([species, content["extract"], run, mode, instrument, method,
                      feature, molecule, correct, incorrect])
+# The order of `export-scores`.
+rows.sort(key=lambda row: row[:3])
 with open(option("--output"), "w", newline="") as f:
     csv.writer(f, lineterminator="\\n").writerows([header, *rows])
 print(json.dumps({{
@@ -172,19 +215,13 @@ class Workspace:
             if file not in missing:
                 (self.metadata.parent / file).touch()
 
-    def run(
-        self,
-        run: str,
-        rows: list[tuple],
-        extract: str = "E1",
-        species: str = "as annotate stored it",
-    ) -> None:
+    def run(self, run: str, rows: list[tuple], extract: str = "E1") -> None:
         """What the SIRIUS run `run` holds: rows of (feature, molecule, ionization mode,
         instrument type, extraction method, log correct density, log incorrect density).
         """
         path = self.features / "runs.json"
         runs = json.loads(path.read_text()) if path.exists() else {}
-        runs[run] = {"extract": extract, "species": species, "rows": rows}
+        runs[run] = {"extract": extract, "rows": rows}
         path.write_text(json.dumps(runs))
 
     def annotated(self, files: dict[str, tuple[str, str]]) -> None:
@@ -207,7 +244,7 @@ class Workspace:
         return [line.split()[2] for line in lines if "--plan" not in line.split()]
 
     def prepare(self, *arguments: str):
-        if arguments[1:] and "--taxon" in arguments:
+        if "--taxon" in arguments and "--lotus-only" not in arguments:
             arguments = (*arguments, "--feature-probabilities", str(self.features))
         return CliRunner().invoke(cli, ["prepare", *arguments], env=self.env)
 

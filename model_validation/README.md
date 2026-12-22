@@ -516,8 +516,8 @@ so it has no default, and `launch` refuses mass-spec data without `--tau`. Set i
 ρ is the unknown molecule's weight per structure proposed for a feature
 ([ADR-0018](../docs/adr/0018-mass-spec-candidates-enter-by-likelihood-ratio.md)). It is an
 input, not an estimate. `launch` defaults to 1.4, and `--rho` changes it. 1.4 is 122, the
-unknown weight that ADR-0018 reads off the held-out odds, over the mean of about 87 rows per
-feature there. Its source is to be the refit of c = ρ·n_f in feature-probabilities
+unknown weight that ADR-0018 reads off the held-out odds, over the mean of about 87 proposed
+structures per feature there. Its source is to be the refit of c = ρ·n_f in feature-probabilities
 (`evaluate-calibration`), with outside structures counted as listed. That refit is pending.
 Every held-out feature there has a molecule, so the refit is a lower bound on ρ (ADR-0020).
 

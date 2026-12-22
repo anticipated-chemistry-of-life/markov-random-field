@@ -21,6 +21,8 @@ import pytest
         "× Rosa damascena",
         # A LOTUS organism name that is mapped to another species.
         "Rosa lutetiana",
+        # An infraspecific organism name, in full.
+        "Rosa magnifica var. magenta",
         # The species itself wins over the organism name that is mapped elsewhere.
         "Prunus avium",
     ],
@@ -42,6 +44,9 @@ def test_a_name_of_a_species_of_the_scope_selects_its_file(workspace, name):
         ("Rosa sp.", "genus-only"),
         ("Rosa 'Peace'", "genus-only"),
         ("Rubus vulgaris", "ambiguous"),
+        # LOTUS maps only one variety of this name, which says nothing of the rest.
+        ("Rosa magnifica", "not in the taxonomy"),
+        ("Rosa magnifica var. alba", "not in the taxonomy"),
     ],
 )
 def test_a_file_without_one_species_is_dropped_with_its_reason(workspace, name, reason):
@@ -134,14 +139,22 @@ def test_the_overrides_are_recorded_and_the_name_alone_takes_them(workspace, tmp
     resumed = workspace.prepare("roses", "--plan")
     assert resumed.exit_code == 0, resumed.output
     assert "0 files need annotating" in resumed.output
-    # A full request with the default table differs from the record.
+    # A full request with the default table replaces the record.
     other = workspace.prepare("roses", "--taxon", "Rosaceae", "--plan")
-    assert other.exit_code != 0
-    assert "another request" in other.output
-    # So does one option that the name alone contradicts.
-    other = workspace.prepare("roses", "--plan", "--metadata", str(workspace.metadata))
-    assert other.exit_code != 0
-    assert "another request" in other.output
+    assert other.exit_code == 0, other.output
+    request = json.loads((workspace.inferences / "roses" / "request.json").read_text())
+    assert request["mass_spec"]["metadata"] == str(workspace.metadata)
+
+
+def test_the_plan_names_the_files_that_need_annotating(workspace):
+    workspace.files({"done.mzML": "Rosa canina", "new.mzML": "Rosa damascena"})
+    workspace.database.write_text("done.mzML\n")
+
+    output = workspace.plan()
+
+    listing = workspace.inferences / "roses" / "files_to_annotate.txt"
+    assert listing.read_text() == "new.mzML\n"
+    assert str(listing) in output
 
 
 def test_a_scope_without_matching_files_suggests_lotus_only(workspace):
