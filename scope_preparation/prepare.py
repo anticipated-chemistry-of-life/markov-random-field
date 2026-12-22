@@ -9,18 +9,28 @@ class PreparationError(Exception):
     """A request that the directory of that name does not allow."""
 
 
-def _request(taxa: list[str], lotus_only: bool) -> dict:
+def _requested_scope(taxa: list[str], everything: bool) -> dict | None:
+    """The scope as it is recorded, or None when the caller names no scope. The order of the
+    taxa and their repetitions do not make another scope."""
+    if everything:
+        return {"all": True}
+    return {"taxa": sorted(set(taxa))} if taxa else None
+
+
+def _request(scope: dict, lotus_only: bool) -> dict:
     return {
-        "scope": {"taxa": taxa},
+        "scope": scope,
         "lotus": lotus.VERSION,
         "options": {"lotus_only": lotus_only},
     }
 
 
-def _recorded_request(directory: Path, taxa: list[str], lotus_only: bool) -> dict | None:
+def _recorded_request(
+    directory: Path, asked: dict | None, lotus_only: bool
+) -> dict | None:
     """The request that `directory` was started with, or None for a new directory.
 
-    Without a taxon the caller names the inference only, and takes what was recorded. Anything
+    Without a scope the caller names the inference only, and takes what was recorded. Anything
     the caller does give must agree with the record.
     """
     path = directory / settings.REQUEST
@@ -33,40 +43,41 @@ def _recorded_request(directory: Path, taxa: list[str], lotus_only: bool) -> dic
             )
         return None
     recorded = settings.read_json(path)
-    taxa = taxa or recorded["scope"]["taxa"]
-    lotus_only = lotus_only or recorded["options"]["lotus_only"]
-    if _request(taxa, lotus_only) != recorded:
+    request = _request(
+        asked or recorded["scope"], lotus_only or recorded["options"]["lotus_only"]
+    )
+    if request != recorded:
         raise PreparationError(
             f"{directory} was prepared with another request, and nothing was written.\n"
             f"recorded: {recorded}\n"
-            f"asked:    {_request(taxa, lotus_only)}\n"
+            f"asked:    {request}\n"
             "Choose another name."
         )
     return recorded
 
 
-def prepare(name: str, taxa: list[str], lotus_only: bool) -> Path:
+def prepare(name: str, taxa: list[str], everything: bool, lotus_only: bool) -> Path:
     directory = settings.inferences_dir() / name
-    request = _recorded_request(directory, taxa, lotus_only)
+    asked = _requested_scope(taxa, everything)
+    request = _recorded_request(directory, asked, lotus_only)
     if request is None:
-        if not taxa:
+        if asked is None:
             raise PreparationError(
-                f"there is no inference '{name}'; name its scope with --taxon"
+                f"there is no inference '{name}'; name its scope with --taxon or --all"
             )
-        request = _request(taxa, lotus_only)
+        request = _request(asked, lotus_only)
     elif (directory / settings.SETTINGS).exists():
         print(f"{directory} is already prepared")
         return directory
 
     data = lotus.read(settings.cache_dir())
-    [taxon] = request["scope"]["taxa"]
-    lineages, columns = scope.select(data.species, taxon)
+    selected = scope.select(data.species, request["scope"].get("taxa"))
 
     # Nothing is created before the scope is known to hold species.
     directory.mkdir(parents=True, exist_ok=True)
     settings.write_json(directory / settings.REQUEST, request)
 
-    species_tree = scope.tree(lineages, columns)
+    species_tree = scope.species_tree(selected)
     molecule_tree = scope.molecule_tree(data.reports)
     lotus_records = scope.records(data.reports, species_tree, molecule_tree)
     tables = {

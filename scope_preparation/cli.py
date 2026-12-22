@@ -23,27 +23,36 @@ def cli() -> None:
     "--taxon",
     "taxa",
     multiple=True,
-    help="Taxon above the species rank. The scope is every LOTUS species below it.",
+    help="Taxon of any rank, as NAME or RANK:NAME; repeat for several. The scope is every "
+    "LOTUS species of these taxa.",
+)
+@click.option(
+    "--all",
+    "everything",
+    is_flag=True,
+    help="The scope is every LOTUS species.",
 )
 @click.option(
     "--lotus-only",
     is_flag=True,
     help="Prepare without mass-spec data. Required until mass-spec preparation exists.",
 )
-def prepare_command(name: str, taxa: tuple[str, ...], lotus_only: bool) -> None:
+def prepare_command(
+    name: str, taxa: tuple[str, ...], everything: bool, lotus_only: bool
+) -> None:
     """Write the inference directory inferences/NAME.
 
     NAME alone finishes an interrupted preparation.
     """
-    if len(taxa) > 1:
-        raise click.UsageError("the scope is one taxon for now: give one --taxon")
+    if taxa and everything:
+        raise click.UsageError("give --all or --taxon, not both")
     # A new preparation and a new scope need the flag. The name alone takes what was recorded.
-    if taxa and not lotus_only:
+    if (taxa or everything) and not lotus_only:
         raise click.UsageError(
             "mass-spec preparation is not available yet: pass --lotus-only"
         )
     try:
-        prepare(name, list(taxa), lotus_only)
+        prepare(name, list(taxa), everything, lotus_only)
     except (PreparationError, ScopeError) as error:
         raise click.ClickException(str(error)) from error
 
