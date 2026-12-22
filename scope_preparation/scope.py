@@ -88,7 +88,13 @@ def select(species: pl.DataFrame, taxa: list[str] | None) -> Scope:
     )
 
 
-def _underscored(column: str) -> pl.Expr:
+def node_name(name: str) -> str:
+    """The name of a node in the trees, and so in every file that `acol` reads or writes."""
+    return name.replace(" ", "_")
+
+
+def node_names(column: str) -> pl.Expr:
+    """`node_name` of each value of `column`."""
     return pl.col(column).str.replace_all(" ", "_")
 
 
@@ -97,7 +103,7 @@ def _tree(edges: set[tuple[str, str]]) -> pl.DataFrame:
     alphabetically first, so that the tree is the same every time."""
     return (
         pl.DataFrame(list(edges), schema=["child", "parent"], orient="row")
-        .select(_underscored("child"), _underscored("parent"), branch_length=pl.lit(0.5))
+        .select(node_names("child"), node_names("parent"), branch_length=pl.lit(0.5))
         .sort("child", "parent")
         .unique(subset="child", keep="first", maintain_order=True)
     )
@@ -132,7 +138,7 @@ def species_tree(scope: Scope) -> pl.DataFrame:
     tree = _tree(edges)
 
     # A node that lost its children to another parent is not a leaf of the scope.
-    leaves = [name.replace(" ", "_") for name in species]
+    leaves = [node_name(name) for name in species]
     while True:
         childless = ~(
             pl.col("child").is_in(tree["parent"].implode())
@@ -169,7 +175,7 @@ def paper_counts(
         reports[column]
         .drop_nulls()
         .value_counts()
-        .select(_underscored(column).alias(header), "count")
+        .select(node_names(column).alias(header), "count")
         .filter(pl.col(header).is_in(tree["child"].implode()))
         # Ties in the count break by name, so that the file is the same every time.
         .sort(["count", header], descending=[True, False])
@@ -182,7 +188,7 @@ def records(
     """The LOTUS records: the (species, molecule) pairs whose two ends are in the trees."""
     return (
         reports.select(
-            species=_underscored("species"), molecules=_underscored("molecule")
+            species=node_names("species"), molecules=node_names("molecule")
         )
         .filter(
             pl.col("species").is_in(species_tree["child"].implode()),

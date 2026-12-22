@@ -16,6 +16,7 @@ from pathlib import Path
 import polars as pl
 
 from scope_preparation import lotus, settings
+from scope_preparation.scope import node_names
 
 FRACTION_THRESHOLD = 0.8
 
@@ -24,17 +25,12 @@ class AnnotationError(Exception):
     """A launch that has no posterior, or one that cannot be annotated."""
 
 
-def _underscored(column: str) -> pl.Expr:
-    # Node names in the trees, and so in the posterior, have no spaces.
-    return pl.col(column).str.replace_all(" ", "_")
-
-
 def _first_of_each(
     table: pl.DataFrame, node: str, ancestors: list[str], *extra: str
 ) -> pl.DataFrame:
     """One row per `node`, as its first row in `table` gives it."""
     return (
-        table.select(_underscored(node), *map(_underscored, ancestors), *extra)
+        table.select(node_names(node), *map(node_names, ancestors), *extra)
         .drop_nulls(node)
         .unique(subset=node, keep="first")
     )
