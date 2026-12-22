@@ -173,7 +173,7 @@ prepare = { features = ["prepare"], no-default-feature = true }
 [feature.prepare.dependencies]
 python = ">=3.13"
 click = ">=8.1"
-polars = ">=1.37"
+polars = ">=1.34"
 pytest = ">=8"
 
 [feature.prepare.tasks.prepare]
