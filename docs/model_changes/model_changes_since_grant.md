@@ -184,7 +184,7 @@ None of that is in the code: no ViMMS, no MEMO, no Spec2Vec. The observation is 
 | **Run** $r$ | one SIRIUS annotation of one mzML: one LC-MS/MS acquisition of one extract under one filter, belonging to species $s(r)$ and keyed by (species, run id). Two acquisitions with the same species, extract and filter are two runs |
 | **Filter** $k(r)$ | the acquisition conditions of the run: its ionization mode, the extraction protocol of its extract and its instrument type. It decides which molecules can be detected. The file names one filter per run. The filters are the distinct labels of the loaded runs, indexed in sorted order of label (`mass_spec_file.h`). A filter no loaded run names gets no parameters |
 | **Feature** $f$ | one signal a run detected, unique within the run |
-| **Proposed structure** $j$ | one structure listed for $f$ with its scores. Comes from the `feature-probabilities` export (`inference_lotus/ms_prep.py`) |
+| **Proposed structure** $j$ | one structure listed for $f$ with its scores. Comes from the `feature-probabilities` export, through `scope_preparation/mass_spec.py` |
 | **Candidate** | a proposed structure that is a molecule leaf |
 | **Outside structure** | a proposed structure that is not a molecule leaf. It has no cell in $Y$ |
 | **Unknown molecule** $U$ | "no candidate": a molecule outside the tree, or no molecule |
@@ -321,7 +321,6 @@ The grant does not mention validation. The repository now has:
 
 - `docs/model_notes/model.tex` §§3–6 (pseudo-likelihood, $Z$-only block, `--single_site_Z`, `--no_leaf_pseudo_likelihood`) describe the model before ADR-0005. None of it is in `src/`.
 - The `src/cli.h` comment on `ERROR_PROBABILITY_PRIOR_RATE` says "a rate of 20 puts the prior mean at 0.05". The default is 200 (mean 0.005), which `src/Types.h` states correctly.
-- `inference_lotus/feature_molecule_scores.csv` (untracked) still has the old `calibration_score` column, which ADR-0018 replaced with the two log densities.
 
 ## 12. ADR index
 

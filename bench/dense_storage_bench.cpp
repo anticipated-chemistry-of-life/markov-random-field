@@ -80,8 +80,9 @@ constexpr double MIB      = 1024.0 * 1024.0;
 constexpr size_t SPECIES  = 0;
 constexpr size_t MOLECULE = 1;
 
-// The shapes of the LOTUS run in inference_lotus/ (leaves, internal nodes including roots, roots).
-// `--scale` multiplies the first two.
+// The shapes of full-LOTUS trees (leaves, internal nodes including roots, roots), taken from an
+// earlier preparation than `pixi run prepare lotus --all` writes now. `--scale` multiplies the
+// first two.
 constexpr std::array<size_t, 3> LOTUS_SPECIES  = {32347, 10832, 3};
 constexpr std::array<size_t, 3> LOTUS_MOLECULE = {141618, 752, 7};
 
@@ -108,7 +109,7 @@ struct TOptions {
 	    << "                 [--variants own,own_clique,arma,arma_clique]\n\n"
 	    << "  --species/--molecules  real tree files (child, parent, branch_length), as acol\n"
 	    << "                         infer reads them; both or neither\n"
-	    << "  --scale                synthetic trees shaped like inference_lotus/, leaf and\n"
+	    << "  --scale                synthetic trees shaped like the full LOTUS trees, leaf and\n"
 	    << "                         internal counts multiplied by X (default 0.1; 1 = full)\n"
 	    << "  --iterations           timed iterations (default 3)\n"
 	    << "  --warmup               untimed iterations before them (default 1)\n"

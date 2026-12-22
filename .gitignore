@@ -69,3 +69,6 @@ documentation/
 inference_test_small/
 CLAUDE.md
 .rtk/
+
+# Inference directories that `pixi run prepare` writes
+inferences/

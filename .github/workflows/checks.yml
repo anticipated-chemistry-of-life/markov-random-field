@@ -1,8 +1,9 @@
-# The format check and the unit tests, on every push.
+# The format check, the unit tests and the scope preparation tests, on every push.
 #
 # `pixi run fmt-check` fails on a source file that clang-format would change. `pixi run test
 # debug-lsm` builds and runs acol_unitTests with all three data sources compiled in. The debug
-# build keeps the assertions live.
+# build keeps the assertions live. `pixi run prepare-test` tests scope preparation in its own
+# Python environment.
 name: checks
 
 # `push` alone, for the reason backend-parity.yml gives.
@@ -44,3 +45,16 @@ jobs:
           cache: true
       - name: Unit tests, all data sources
         run: pixi run test debug-lsm
+
+  preparation-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pixi and the preparation environment
+        uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          cache: true
+          environments: prepare
+      - name: Scope preparation tests
+        run: pixi run prepare-test

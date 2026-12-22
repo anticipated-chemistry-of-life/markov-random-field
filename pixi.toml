@@ -9,6 +9,17 @@
 #   pixi run fmt-check                 fail if a source file is not clang-format clean
 #   pixi run byte-identity [BASE]      check the chain writes the same bytes as BASE (main)
 #   pixi run worktree PATH [BRANCH] [BASE]  add a worktree that builds offline
+#   pixi run prepare NAME (--taxon TAXON ... | --all) --lotus-only
+#                                      write the inference directory inferences/NAME
+#   pixi run prepare NAME --taxon TAXON --plan
+#                                      list the mzML files of the scope, starting no SIRIUS
+#   pixi run prepare NAME --taxon TAXON
+#                                      annotate what is missing and add the mass-spec data
+#   pixi run launch NAME [--tau TAU]   run the chain on a prepared inference; mass-spec data
+#                                      needs the outside rate TAU
+#   pixi run annotate-posterior NAME --launch LAUNCH
+#                                      add lineages and SMILES to the Y posterior of a launch
+#   pixi run prepare-test              test scope preparation and launching
 #
 # PRESET is a preset from CMakePresets.json, named <mode>-<sources>, and it
 # decides everything about the build:
@@ -153,3 +164,30 @@ description = "Delete every build directory."
 cmd = "rm -rf coretools stattools"
 depends-on = ["clean"]
 description = "Delete build directories *and* the fetched coretools/stattools checkouts."
+
+# Scope preparation (scope_preparation/) is Python. It has its own environment, so
+# the build environment above does not carry it.
+[environments]
+prepare = { features = ["prepare"], no-default-feature = true }
+
+[feature.prepare.dependencies]
+python = ">=3.13"
+click = ">=8.1"
+polars = ">=1.34"
+pytest = ">=8"
+
+[feature.prepare.tasks.prepare]
+cmd = "python -m scope_preparation.cli prepare"
+description = "Write inferences/<name> from an inference scope (arguments: NAME, --taxon TAXON (repeatable) or --all, [--lotus-only | --plan | --allow-missing])."
+
+[feature.prepare.tasks.launch]
+cmd = "python -m scope_preparation.cli launch"
+description = "Build acol and run it on a prepared inference (arguments: NAME [--tau T (required with mass-spec data)] [--rho R] [--launch L] [--iterations N] [--threads N] [--seed N])."
+
+[feature.prepare.tasks.annotate-posterior]
+cmd = "python -m scope_preparation.cli annotate-posterior"
+description = "Annotate the Y posterior of a launch with LOTUS lineages and SMILES (arguments: NAME --launch L)."
+
+[feature.prepare.tasks.prepare-test]
+cmd = "python -m pytest scope_preparation/tests"
+description = "Test scope preparation on a small LOTUS table, without a download."
