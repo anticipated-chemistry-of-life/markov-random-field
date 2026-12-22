@@ -26,6 +26,12 @@ _MOLECULE_COLUMNS = {
     "structure_taxonomy_npclassifier_02superclass": "superclass",
     "structure_taxonomy_npclassifier_03class": "npc_class",
 }
+_SMILES_COLUMN = "structure_smiles_2D"
+# The LOTUS name of each plain column that has one. Tables written for people keep these.
+FILE_COLUMNS = {
+    **{plain: column for column, plain in (_TAXON_COLUMNS | _MOLECULE_COLUMNS).items()},
+    "smiles": _SMILES_COLUMN,
+}
 
 # pandas' default NA tokens. Polars only reads an empty field as null unless told otherwise.
 _NA_VALUES = [
@@ -55,10 +61,12 @@ _NA_VALUES = [
 class Lotus:
     # The species table: one row per species and lineage, in the columns RANKS and `species`.
     # `names` lists the organism names that LOTUS maps to that species. A species that LOTUS
-    # places in two lineages has two rows.
+    # places in two lineages has two rows. The rows are in the order in which LOTUS first
+    # gives them.
     species: pl.DataFrame
-    # One row per LOTUS row: `species` (null for an organism known above that rank only) and
-    # the MOLECULE_RANKS. A row is one paper's report, which is what a paper count counts.
+    # One row per LOTUS row, in the order of the file: `species` (null for an organism known
+    # above that rank only), the MOLECULE_RANKS and `smiles`, the 2D SMILES of the molecule.
+    # A row is one paper's report, which is what a paper count counts.
     reports: pl.DataFrame
 
 
@@ -85,18 +93,18 @@ def read(cache_dir: Path) -> Lotus:
     columns = [
         "structure_inchikey",
         "organism_name",
+        _SMILES_COLUMN,
         *_MOLECULE_COLUMNS,
         *_TAXON_COLUMNS,
     ]
     table = pl.read_csv(
         path, columns=columns, null_values=_NA_VALUES, infer_schema=False
-    ).rename({**_TAXON_COLUMNS, **_MOLECULE_COLUMNS})
+    ).rename({**_TAXON_COLUMNS, **_MOLECULE_COLUMNS, _SMILES_COLUMN: "smiles"})
 
     species = (
         table.filter(pl.col("species").is_not_null())
-        .group_by([*RANKS, "species"])
+        .group_by([*RANKS, "species"], maintain_order=True)
         .agg(names=pl.col("organism_name").drop_nulls().unique().sort())
-        .sort([*RANKS, "species"], nulls_last=True)
     )
     reports = table.select(
         "species",
@@ -104,5 +112,6 @@ def read(cache_dir: Path) -> Lotus:
         "superclass",
         "npc_class",
         molecule=pl.col("structure_inchikey").str.slice(0, 14),
+        smiles="smiles",
     )
     return Lotus(species=species, reports=reports)

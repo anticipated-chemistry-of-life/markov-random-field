@@ -28,6 +28,8 @@ LAUNCHES = "launches"
 LAUNCH_RECORD = "launch.json"
 # `acol` starts the name of every output file with this.
 OUTPUT_PREFIX = "acol"
+Y_POSTERIOR = f"{OUTPUT_PREFIX}_Y_posterior.tsv"
+ANNOTATED_Y_POSTERIOR = f"{OUTPUT_PREFIX}_Y_posterior_annotated.tsv"
 
 # The prior on the LOTUS false-record rate epsilon is Beta(4, 4 / mean). A manual check of
 # LOTUS found 97 of 100 records true (Rutz et al. 2022, eLife 11:e70780). The mean spreads

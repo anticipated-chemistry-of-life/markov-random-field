@@ -2,6 +2,7 @@
 
 import click
 
+from scope_preparation.annotate_posterior import AnnotationError, annotate_posterior
 from scope_preparation.feature_probabilities import FeatureProbabilitiesError
 from scope_preparation.launch import DEFAULT_ITERATIONS, LaunchError, launch
 from scope_preparation.mass_spec import CONDITIONS, MassSpecError
@@ -160,6 +161,26 @@ def launch_command(
     try:
         launch(name, launch_name, iterations, threads, seed, tau, rho)
     except LaunchError as error:
+        raise click.ClickException(str(error)) from error
+
+
+@cli.command("annotate-posterior")
+@click.argument("name", callback=_directory_name)
+@click.option(
+    "--launch",
+    "launch_name",
+    required=True,
+    callback=_directory_name,
+    help="The launch of the inference whose Y posterior to annotate.",
+)
+def annotate_posterior_command(name: str, launch_name: str) -> None:
+    """Annotate the Y posterior of one launch of the inference NAME.
+
+    The table goes next to the posterior, in inferences/NAME/launches/LAUNCH/.
+    """
+    try:
+        annotate_posterior(name, launch_name)
+    except AnnotationError as error:
         raise click.ClickException(str(error)) from error
 
 
