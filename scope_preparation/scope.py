@@ -1,5 +1,7 @@
 """Select the species of an inference scope, and build the trees and tables of that scope."""
 
+from dataclasses import dataclass
+
 import polars as pl
 
 from scope_preparation.lotus import MOLECULE_RANKS, RANKS
@@ -9,50 +11,90 @@ class ScopeError(Exception):
     """A scope that names no set of species this module can prepare."""
 
 
-def select(species: pl.DataFrame, taxon: str) -> tuple[pl.DataFrame, list[str]]:
-    """The rows of the species table whose own lineage holds `taxon`, and the lineage columns
-    of the scope's species tree, from `taxon` down to the species.
+# The ranks of a species' lineage, itself included, from the root to the leaf.
+LINEAGE = [*RANKS, "species"]
 
-    A species belongs to a taxon by its own lineage, not by a walk down the merged tree: some
-    genus names stand for two genera, in two kingdoms.
-    """
-    ranks = [rank for rank in RANKS if (species[rank] == taxon).any()]
+
+@dataclass(frozen=True)
+class Scope:
+    # The rows of the species table that the scope holds.
+    lineages: pl.DataFrame
+    # For each domain of those rows, where its tree starts: the position of the rank in
+    # RANKS, and the name at that rank.
+    roots: dict[str, tuple[int, str]]
+
+
+def _resolve(species: pl.DataFrame, taxon: str) -> tuple[str, str]:
+    """The rank and the name of `taxon`, written as `name` or as `rank:name`."""
+    qualifier, colon, rest = taxon.partition(":")
+    qualified = bool(colon) and qualifier in LINEAGE
+    name = rest if qualified else taxon
+    asked = [qualifier] if qualified else LINEAGE
+    ranks = [rank for rank in asked if (species[rank] == name).any()]
     if not ranks:
-        if (species["species"] == taxon).any():
-            raise ScopeError(
-                f"'{taxon}' names a species; the scope must be a taxon above the species rank"
-            )
         raise ScopeError(
             f"unknown taxon '{taxon}': no LOTUS species has it in its lineage"
         )
     if len(ranks) > 1:
         raise ScopeError(
-            f"ambiguous taxon '{taxon}': it occurs at the ranks {', '.join(ranks)}"
+            f"ambiguous taxon '{taxon}': it occurs at the ranks {', '.join(ranks)}. "
+            f"Name the rank, as in {ranks[0]}:{name}"
         )
-    rank = ranks[0]
-    columns = [*RANKS[RANKS.index(rank) :], "species"]
-    return species.filter(pl.col(rank) == taxon), columns
+    return ranks[0], name
+
+
+def _ancestors(rows: pl.DataFrame, rank: str) -> list[str | None]:
+    """The names that the lineages of one taxon give at each rank from the domain down to
+    `rank`, the species rank excluded. None where they give no name, or more than one."""
+    values = [rows[column].drop_nulls().unique() for column in RANKS]
+    return [
+        value.item() if len(value) == 1 else None
+        for value in values[: LINEAGE.index(rank) + 1]
+    ]
+
+
+def _root(taxa: list[list[str | None]]) -> tuple[int, str]:
+    """The closest ancestor that the taxa of one domain share. A taxon is its own ancestor,
+    a species excepted, so one taxon above the species rank is its own root."""
+    shared = [
+        (position, names[0])
+        for position, names in enumerate(zip(*taxa))
+        if names[0] is not None and len(set(names)) == 1
+    ]
+    return shared[-1]
+
+
+def select(species: pl.DataFrame, taxa: list[str] | None) -> Scope:
+    """The scope of `taxa`, or of all of LOTUS for None.
+
+    A species belongs to a taxon by its own lineage, not by a walk down the merged tree: some
+    genus names stand for two genera, in two kingdoms. The taxa of one domain are rooted at
+    their closest shared ancestor. LOTUS has no node above the domains.
+    """
+    if taxa is None:
+        domains = species["domain"].unique()
+        return Scope(species, {domain: (0, domain) for domain in domains})
+
+    parts = []
+    anchors: dict[str, list[list[str | None]]] = {}
+    for rank, name in {_resolve(species, taxon) for taxon in taxa}:
+        part = species.filter(pl.col(rank) == name)
+        parts.append(part)
+        for (domain,), rows in part.group_by("domain"):
+            anchors.setdefault(domain, []).append(_ancestors(rows, rank))
+    return Scope(
+        pl.concat(parts).unique(subset=LINEAGE),
+        {domain: _root(of_domain) for domain, of_domain in anchors.items()},
+    )
 
 
 def _underscored(column: str) -> pl.Expr:
     return pl.col(column).str.replace_all(" ", "_")
 
 
-def tree(lineages: pl.DataFrame, columns: list[str]) -> pl.DataFrame:
-    """The tree of `lineages`, whose `columns` run from the root rank to the leaf rank.
-
-    Each rank of a lineage is the child of the next rank above it that is not null. A child
-    with two parents keeps the alphabetically first, so that the tree is the same every time.
-    """
-    edges = set()
-    for lineage in lineages.select(columns).unique().iter_rows():
-        nodes = [node for node in lineage if node is not None]
-        # Two adjacent ranks can reuse one label. A node cannot be its own parent.
-        edges.update(
-            (child, parent)
-            for parent, child in zip(nodes, nodes[1:])
-            if child != parent
-        )
+def _tree(edges: set[tuple[str, str]]) -> pl.DataFrame:
+    """The tree of the (child, parent) `edges`. A child with two parents keeps the
+    alphabetically first, so that the tree is the same every time."""
     return (
         pl.DataFrame(list(edges), schema=["child", "parent"], orient="row")
         .select(_underscored("child"), _underscored("parent"), branch_length=pl.lit(0.5))
@@ -61,8 +103,58 @@ def tree(lineages: pl.DataFrame, columns: list[str]) -> pl.DataFrame:
     )
 
 
+def _edges(nodes: list[str]) -> zip:
+    """The (child, parent) pairs of one lineage, given from the root to the leaf."""
+    return zip(nodes[1:], nodes)
+
+
+def species_tree(scope: Scope) -> pl.DataFrame:
+    """The tree of the scope: its leaves are the species of the scope, and nothing else."""
+    species = set(scope.lineages["species"])
+    paths = []
+    for domain, *ranks, leaf in scope.lineages.select(LINEAGE).iter_rows():
+        position, root = scope.roots[domain]
+        # A lineage names each node once, and a species is a leaf wherever its name stands.
+        above = dict.fromkeys([root, *ranks[position:]])
+        paths.append((domain, [n for n in above if n and n not in species], leaf))
+
+    # A name that two domains use is one node, in one of them: a root's own domain, or else
+    # the alphabetically first. The other domain's lineages pass over it, so that no species
+    # moves to another domain and no domain loses its root.
+    owner = {root: domain for domain, (_, root) in scope.roots.items()}
+    for domain, above, _ in sorted(paths):
+        for name in above:
+            owner.setdefault(name, domain)
+
+    edges = set()
+    for domain, above, leaf in paths:
+        edges.update(_edges([*(n for n in above if owner[n] == domain), leaf]))
+    tree = _tree(edges)
+
+    # A node that lost its children to another parent is not a leaf of the scope.
+    leaves = [name.replace(" ", "_") for name in species]
+    while True:
+        childless = ~(
+            pl.col("child").is_in(tree["parent"].implode())
+            | pl.col("child").is_in(leaves)
+        )
+        pruned = tree.filter(~childless)
+        if pruned.height == tree.height:
+            return tree
+        tree = pruned
+
+
 def molecule_tree(reports: pl.DataFrame) -> pl.DataFrame:
-    return tree(reports, MOLECULE_RANKS)
+    """The tree of the molecules of all of LOTUS.
+
+    Each rank of a lineage is the child of the next rank above it that is not null.
+    """
+    edges = set()
+    for lineage in reports.select(MOLECULE_RANKS).unique().iter_rows():
+        nodes = [node for node in lineage if node is not None]
+        # Two adjacent ranks can reuse one label. A node cannot be its own parent.
+        edges.update((child, parent) for child, parent in _edges(nodes) if child != parent)
+    return _tree(edges)
 
 
 def leaf_count(tree: pl.DataFrame) -> int:

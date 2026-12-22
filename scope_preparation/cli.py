@@ -41,7 +41,14 @@ def cli() -> None:
     "--taxon",
     "taxa",
     multiple=True,
-    help="Taxon above the species rank. The scope is every LOTUS species below it.",
+    help="Taxon of any rank, as NAME or RANK:NAME; repeat for several. The scope is every "
+    "LOTUS species of these taxa.",
+)
+@click.option(
+    "--all",
+    "everything",
+    is_flag=True,
+    help="The scope is every LOTUS species.",
 )
 @click.option(
     "--lotus-only",
@@ -92,6 +99,7 @@ def cli() -> None:
 def prepare_command(
     name: str,
     taxa: tuple[str, ...],
+    everything: bool,
     lotus_only: bool,
     plan_only: bool,
     filter_by: list[str] | None,
@@ -102,13 +110,13 @@ def prepare_command(
 
     NAME alone finishes an interrupted preparation.
     """
-    if len(taxa) > 1:
-        raise click.UsageError("the scope is one taxon for now: give one --taxon")
+    if taxa and everything:
+        raise click.UsageError("give --all or --taxon, not both")
     given = {key: value for key, value in sources.items() if value is not None}
     try:
         choices = {"filter_by": filter_by, "max_log_ratio": max_log_ratio}
         choices = {key: value for key, value in choices.items() if value is not None}
-        prepare(name, list(taxa), lotus_only, given, plan_only, choices)
+        prepare(name, list(taxa), everything, lotus_only, given, plan_only, choices)
     except (
         PreparationError,
         ScopeError,

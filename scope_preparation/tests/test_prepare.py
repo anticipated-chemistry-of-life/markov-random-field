@@ -1,14 +1,10 @@
 """Drive `prepare` on a small LOTUS table and read back the directory it writes."""
 
 import csv
-import gzip
 import json
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
-
-from scope_preparation.cli import cli
 
 LOTUS_NAME = "lotus-19360665-260413_frozen_metadata.csv.gz"
 LOTUS_COLUMNS = [
@@ -89,21 +85,8 @@ DATA_FILES = [
 
 
 @pytest.fixture
-def prepare(tmp_path):
-    cache = tmp_path / "cache"
-    cache.mkdir()
-    with gzip.open(cache / LOTUS_NAME, "wt", newline="") as f:
-        csv.writer(f).writerows([LOTUS_COLUMNS, *RECORDS])
-    env = {
-        "ACOL_CACHE_DIR": str(cache),
-        "ACOL_INFERENCES_DIR": str(tmp_path / "inferences"),
-    }
-
-    def run(*arguments: str):
-        return CliRunner().invoke(cli, ["prepare", *arguments], env=env)
-
-    run.root = tmp_path / "inferences"
-    return run
+def prepare(lotus_prepare):
+    return lotus_prepare(RECORDS)
 
 
 def _contents(directory: Path) -> dict[str, bytes]:
@@ -206,21 +189,6 @@ def test_an_unknown_taxon_stops_and_leaves_nothing(prepare):
     assert result.exit_code != 0
     assert "unknown taxon 'Rosacea'" in result.output
     assert not (prepare.root / "typo").exists()
-
-
-def test_a_species_is_not_yet_a_scope(prepare):
-    result = prepare("dog-rose", "--taxon", "Rosa canina", "--lotus-only")
-
-    assert result.exit_code != 0
-    assert "above the species rank" in result.output
-
-
-def test_several_taxa_are_not_yet_a_scope(prepare):
-    result = prepare("two", "--taxon", "Rosa", "--taxon", "Prunus", "--lotus-only")
-
-    assert result.exit_code != 0
-    assert "one --taxon" in result.output
-    assert not (prepare.root / "two").exists()
 
 
 def test_the_name_alone_finishes_an_interrupted_preparation(prepare):

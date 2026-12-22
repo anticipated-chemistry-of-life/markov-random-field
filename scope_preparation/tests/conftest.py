@@ -194,3 +194,26 @@ class Workspace:
 @pytest.fixture
 def workspace(tmp_path):
     return Workspace(tmp_path)
+
+
+@pytest.fixture
+def lotus_prepare(tmp_path):
+    """Make a `prepare` command over the LOTUS rows given to it."""
+
+    def make(records: list[list[str]]):
+        cache = tmp_path / "cache"
+        cache.mkdir()
+        with gzip.open(cache / LOTUS_NAME, "wt", newline="") as f:
+            csv.writer(f).writerows([LOTUS_COLUMNS, *records])
+        env = {
+            "ACOL_CACHE_DIR": str(cache),
+            "ACOL_INFERENCES_DIR": str(tmp_path / "inferences"),
+        }
+
+        def run(*arguments: str):
+            return CliRunner().invoke(cli, ["prepare", *arguments], env=env)
+
+        run.root = tmp_path / "inferences"
+        return run
+
+    return make
