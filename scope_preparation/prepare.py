@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from scope_preparation import lotus, scope, settings
+from scope_preparation import feature_probabilities, lotus, mass_spec, scope, settings
 
 
 class PreparationError(Exception):
@@ -17,16 +17,32 @@ def _requested_scope(taxa: list[str], everything: bool) -> dict | None:
     return {"taxa": sorted(set(taxa))} if taxa else None
 
 
-def _request(scope: dict, lotus_only: bool) -> dict:
-    return {
+def _request(
+    scope: dict, lotus_only: bool, sources: dict[str, str], choices: dict
+) -> dict:
+    """`sources` holds the mass-spec paths that the caller gave, and `choices` the
+    mass-spec options: `filter_by` and `max_log_ratio`.
+    """
+    request = {
         "scope": scope,
         "lotus": lotus.VERSION,
         "options": {"lotus_only": lotus_only},
     }
+    if not lotus_only:
+        request["options"] |= {
+            "filter_by": mass_spec.DEFAULT_FILTER_BY,
+            "max_log_ratio": None,
+        } | choices
+        request["mass_spec"] = settings.mass_spec_sources(sources)
+    return request
 
 
 def _recorded_request(
-    directory: Path, asked: dict | None, lotus_only: bool
+    directory: Path,
+    asked: dict | None,
+    lotus_only: bool,
+    sources: dict[str, str],
+    choices: dict,
 ) -> dict | None:
     """The request that `directory` was started with, or None for a new directory.
 
@@ -43,9 +59,13 @@ def _recorded_request(
             )
         return None
     recorded = settings.read_json(path)
-    request = _request(
-        asked or recorded["scope"], lotus_only or recorded["options"]["lotus_only"]
-    )
+    if asked is None:
+        asked = recorded["scope"]
+        lotus_only = lotus_only or recorded["options"]["lotus_only"]
+        sources = {**recorded.get("mass_spec", {}), **sources}
+        options = recorded["options"]
+        choices = {key: options[key] for key in options if key != "lotus_only"} | choices
+    request = _request(asked, lotus_only, sources, choices)
     if request != recorded:
         raise PreparationError(
             f"{directory} was prepared with another request, and nothing was written.\n"
@@ -56,26 +76,62 @@ def _recorded_request(
     return recorded
 
 
-def prepare(name: str, taxa: list[str], everything: bool, lotus_only: bool) -> Path:
+def prepare(
+    name: str,
+    taxa: list[str],
+    everything: bool,
+    lotus_only: bool,
+    sources: dict[str, str],
+    plan_only: bool,
+    choices: dict,
+) -> Path:
     directory = settings.inferences_dir() / name
     asked = _requested_scope(taxa, everything)
-    request = _recorded_request(directory, asked, lotus_only)
-    if request is None:
+    request = _recorded_request(directory, asked, lotus_only, sources, choices)
+    new = request is None
+    if new:
         if asked is None:
             raise PreparationError(
                 f"there is no inference '{name}'; name its scope with --taxon or --all"
             )
-        request = _request(asked, lotus_only)
-    elif (directory / settings.SETTINGS).exists():
+        request = _request(asked, lotus_only, sources, choices)
+    lotus_only = request["options"]["lotus_only"]
+    if lotus_only and (plan_only or sources or choices):
+        raise PreparationError(
+            "a LOTUS-only inference has no mass-spec data: it takes no --plan, "
+            "--feature-probabilities, --metadata, --db, --filter-by or --max-log-ratio"
+        )
+    if not new and (directory / settings.SETTINGS).exists():
         print(f"{directory} is already prepared")
         return directory
-
     data = lotus.read(settings.cache_dir())
     selected = scope.select(data.species, request["scope"].get("taxa"))
+    if not lotus_only:
+        selection = feature_probabilities.select_files(
+            Path(request["mass_spec"]["metadata"]),
+            data.species,
+            selected.lineages["species"],
+        )
+        if not selection.files:
+            raise PreparationError(
+                f"no file of {request['mass_spec']['metadata']} matches a species of "
+                "the scope; pass --lotus-only to prepare without mass-spec data"
+            )
 
     # Nothing is created before the scope is known to hold species.
     directory.mkdir(parents=True, exist_ok=True)
     settings.write_json(directory / settings.REQUEST, request)
+
+    if not lotus_only:
+        needed, missing = feature_probabilities.plan(
+            directory, request["mass_spec"], selection
+        )
+        if plan_only:
+            return directory
+        if missing:
+            raise PreparationError(
+                "these files of the scope are missing from disk: " + ", ".join(missing)
+            )
 
     species_tree = scope.species_tree(selected)
     molecule_tree = scope.molecule_tree(data.reports)
@@ -95,6 +151,16 @@ def prepare(name: str, taxa: list[str], everything: bool, lotus_only: bool) -> P
     for file_name, table in tables.items():
         table.write_csv(directory / file_name, separator="\t")
 
+    mass_spec_results = {}
+    if not lotus_only:
+        mass_spec_results["calibration_model"] = mass_spec.write(
+            directory,
+            request["mass_spec"],
+            selection,
+            bool(needed),
+            request["options"],
+        )
+
     counts = {
         "lotus_records": lotus_records.height,
         "species_leaves": scope.leaf_count(species_tree),
@@ -104,6 +170,7 @@ def prepare(name: str, taxa: list[str], everything: bool, lotus_only: bool) -> P
         directory / settings.SETTINGS,
         {
             **request,
+            **mass_spec_results,
             "counts": counts,
             "epsilon": settings.epsilon_prior(*counts.values()),
         },

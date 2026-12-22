@@ -1,9 +1,29 @@
 """Drive `prepare` on a small LOTUS table and read back the directory it writes."""
 
+import csv
 import json
 from pathlib import Path
 
 import pytest
+
+LOTUS_NAME = "lotus-19360665-260413_frozen_metadata.csv.gz"
+LOTUS_COLUMNS = [
+    "structure_inchikey",
+    "structure_taxonomy_npclassifier_01pathway",
+    "structure_taxonomy_npclassifier_02superclass",
+    "structure_taxonomy_npclassifier_03class",
+    "organism_name",
+    "organism_taxonomy_01domain",
+    "organism_taxonomy_02kingdom",
+    "organism_taxonomy_03phylum",
+    "organism_taxonomy_04class",
+    "organism_taxonomy_05order",
+    "organism_taxonomy_06family",
+    "organism_taxonomy_07tribe",
+    "organism_taxonomy_08genus",
+    "organism_taxonomy_09species",
+    "reference_doi",
+]
 
 PLANT = ["Eukaryota", "Plantae", "Streptophyta", "Magnoliopsida"]
 ROSA = [*PLANT, "Rosales", "Rosaceae", "Roseae", "Rosa", "Rosa canina"]
@@ -169,14 +189,6 @@ def test_an_unknown_taxon_stops_and_leaves_nothing(prepare):
     assert result.exit_code != 0
     assert "unknown taxon 'Rosacea'" in result.output
     assert not (prepare.root / "typo").exists()
-
-
-def test_mass_spec_preparation_asks_for_lotus_only(prepare):
-    result = prepare("rosaceae", "--taxon", "Rosaceae")
-
-    assert result.exit_code != 0
-    assert "--lotus-only" in result.output
-    assert not (prepare.root / "rosaceae").exists()
 
 
 def test_the_name_alone_finishes_an_interrupted_preparation(prepare):
