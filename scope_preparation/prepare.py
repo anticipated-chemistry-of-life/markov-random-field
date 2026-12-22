@@ -155,8 +155,8 @@ def _write_mass_spec(
     kept, table = scope_annotation.leave_out(batch, set(left_out))
     if not kept.files:
         raise PreparationError(
-            "every file of the scope is left out; to prepare without mass-spec data, "
-            "give --lotus-only under another name"
+            "every file of the scope is left out; pass --lotus-only to prepare without "
+            "mass-spec data"
         )
     model = mass_spec.write(
         batch.directory,
