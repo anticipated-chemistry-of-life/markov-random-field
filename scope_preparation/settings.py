@@ -1,0 +1,58 @@
+"""Where scope preparation reads and writes: directories, file names and the settings file.
+
+An inference directory holds two JSON files. The request file is written first and says what
+was asked for, so the name alone can finish an interrupted preparation. The settings file is
+written last: it repeats the request, adds the derived values, and marks the preparation as
+complete.
+"""
+
+import json
+import os
+from pathlib import Path
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+
+SPECIES_TREE = "species.tsv"
+MOLECULE_TREE = "molecules.tsv"
+LOTUS_RECORDS = "lotus.tsv"
+SPECIES_PAPER_COUNTS = "species_paper_counts.tsv"
+MOLECULE_PAPER_COUNTS = "molecules_paper_counts.tsv"
+REQUEST = "request.json"
+SETTINGS = "settings.json"
+
+# The prior on the LOTUS false-record rate epsilon is Beta(4, 4 / mean). A manual check of
+# LOTUS found 97 of 100 records true (Rutz et al. 2022, eLife 11:e70780). The mean spreads
+# that share of false records over every cell of the field.
+EPSILON_PRIOR_ALPHA = 4
+FALSE_RECORD_SHARE = 0.03
+
+
+def inferences_dir() -> Path:
+    """The directory that holds one directory per inference. `ACOL_INFERENCES_DIR` moves it."""
+    return Path(os.environ.get("ACOL_INFERENCES_DIR") or REPOSITORY / "inferences")
+
+
+def cache_dir() -> Path:
+    """The directory that holds downloads. `ACOL_CACHE_DIR` moves it."""
+    return Path(os.environ.get("ACOL_CACHE_DIR") or REPOSITORY / ".cache")
+
+
+def epsilon_prior(records: int, species_leaves: int, molecule_leaves: int) -> dict:
+    """The prior on epsilon for a scope. The chain starts at the prior mean."""
+    mean = FALSE_RECORD_SHARE * records / (species_leaves * molecule_leaves)
+    return {
+        "prior_alpha": EPSILON_PRIOR_ALPHA,
+        "prior_beta": EPSILON_PRIOR_ALPHA / mean,
+        "start": mean,
+    }
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text())
+
+
+def write_json(path: Path, content: dict) -> None:
+    """Write `path` in one step, so that it is never half written."""
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(content, indent=2) + "\n")
+    partial.replace(path)
