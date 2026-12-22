@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from test_prepare import PLANT, _record
+from conftest import PLANT, lotus_record
 
 FAMILY = [*PLANT, "Rosales", "Rosaceae"]
 # LOTUS gives this species two tribes, the later one first in the alphabet.
@@ -14,10 +14,10 @@ CANINA_AGAIN = [*FAMILY, "Aroseae", "Rosa", "Rosa canina"]
 AVIUM = [*FAMILY, "", "Prunus", "Prunus avium"]
 
 RECORDS = [
-    _record(CANINA, "AAAAAAAAAAAAAA", "Sterols", smiles="CCO"),
+    lotus_record(CANINA, "AAAAAAAAAAAAAA", "Sterols", smiles="CCO"),
     # The same molecule in another class and with another SMILES.
-    _record(CANINA_AGAIN, "AAAAAAAAAAAAAA", "Cyclic peptides", smiles="CCN"),
-    _record(AVIUM, "BBBBBBBBBBBBBB", "Cyclic peptides", smiles="CCC"),
+    lotus_record(CANINA_AGAIN, "AAAAAAAAAAAAAA", "Cyclic peptides", smiles="CCN"),
+    lotus_record(AVIUM, "BBBBBBBBBBBBBB", "Cyclic peptides", smiles="CCC"),
 ]
 
 COLUMNS = [

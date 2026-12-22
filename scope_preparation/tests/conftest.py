@@ -14,14 +14,50 @@ import pytest
 from click.testing import CliRunner
 
 from scope_preparation.cli import cli
-from test_prepare import LOTUS_COLUMNS, LOTUS_NAME, PLANT, _record
+
+LOTUS_NAME = "lotus-19360665-260413_frozen_metadata.csv.gz"
+LOTUS_COLUMNS = [
+    "structure_inchikey",
+    "structure_taxonomy_npclassifier_01pathway",
+    "structure_taxonomy_npclassifier_02superclass",
+    "structure_taxonomy_npclassifier_03class",
+    "organism_name",
+    "organism_taxonomy_01domain",
+    "organism_taxonomy_02kingdom",
+    "organism_taxonomy_03phylum",
+    "organism_taxonomy_04class",
+    "organism_taxonomy_05order",
+    "organism_taxonomy_06family",
+    "organism_taxonomy_07tribe",
+    "organism_taxonomy_08genus",
+    "organism_taxonomy_09species",
+    "reference_doi",
+    "structure_smiles_2D",
+]
+
+PLANT = ["Eukaryota", "Plantae", "Streptophyta", "Magnoliopsida"]
+def lotus_record(
+    organism: list[str], molecule: str, npc: str, name: str = "", smiles: str = "C"
+) -> list[str]:
+    pathway = "Terpenoids" if npc == "Sterols" else "Alkaloids"
+    return [
+        f"{molecule}-ABCDEFGHIJ-N",
+        pathway,
+        "Steroids" if npc == "Sterols" else "Peptide alkaloids",
+        npc,
+        name or organism[-1] or organism[-2],
+        *organism,
+        "10.1/x",
+        smiles,
+    ]
+
 
 ROSACEAE = [*PLANT, "Rosales", "Rosaceae"]
 
 
 def _plant(species: str, organism: str = "") -> list[str]:
     genus = species.split()[0]
-    return _record(
+    return lotus_record(
         [*ROSACEAE, "", genus, species], "AAAAAAAAAAAAAA", "Sterols", name=organism
     )
 
@@ -38,7 +74,7 @@ RECORDS = [
     # One organism name that LOTUS maps to two species.
     _plant("Rubus idaeus", organism="Rubus vulgaris"),
     _plant("Rubus caesius", organism="Rubus vulgaris"),
-    _record(
+    lotus_record(
         [*PLANT, "Asterales", "Asteraceae", "", "Bellis", "Bellis perennis"],
         "BBBBBBBBBBBBBB",
         "Sterols",
