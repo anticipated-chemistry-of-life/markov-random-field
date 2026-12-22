@@ -2,6 +2,7 @@
 
 import click
 
+from scope_preparation.feature_probabilities import FeatureProbabilitiesError
 from scope_preparation.prepare import PreparationError, prepare
 from scope_preparation.scope import ScopeError
 
@@ -30,21 +31,48 @@ def cli() -> None:
     is_flag=True,
     help="Prepare without mass-spec data. Required until mass-spec preparation exists.",
 )
-def prepare_command(name: str, taxa: tuple[str, ...], lotus_only: bool) -> None:
+@click.option(
+    "--plan",
+    "plan_only",
+    is_flag=True,
+    help=(
+        "Only list the mzML files of the scope, those dropped and how many need "
+        "annotating. Starts no SIRIUS."
+    ),
+)
+@click.option(
+    "--feature-probabilities",
+    type=click.Path(),
+    help="The feature-probabilities directory. Default: ../feature-probabilities.",
+)
+@click.option(
+    "--metadata",
+    type=click.Path(),
+    help="The metadata table, next to its mzML files. Default: the one in mzml/ there.",
+)
+@click.option(
+    "--db",
+    "database",
+    type=click.Path(),
+    help="The annotation database. Default: db/database.duckdb there.",
+)
+def prepare_command(
+    name: str,
+    taxa: tuple[str, ...],
+    lotus_only: bool,
+    plan_only: bool,
+    **sources: str | None,
+) -> None:
     """Write the inference directory inferences/NAME.
 
     NAME alone finishes an interrupted preparation.
     """
     if len(taxa) > 1:
         raise click.UsageError("the scope is one taxon for now: give one --taxon")
-    # A new preparation and a new scope need the flag. The name alone takes what was recorded.
-    if taxa and not lotus_only:
-        raise click.UsageError(
-            "mass-spec preparation is not available yet: pass --lotus-only"
-        )
+    given = {key: value for key, value in sources.items() if value is not None}
     try:
-        prepare(name, list(taxa), lotus_only)
-    except (PreparationError, ScopeError) as error:
+        prepare(name, list(taxa), lotus_only, given, plan_only)
+    except (PreparationError, ScopeError, FeatureProbabilitiesError) as error:
         raise click.ClickException(str(error)) from error
 
 
