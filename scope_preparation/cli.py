@@ -3,7 +3,12 @@
 import click
 
 from scope_preparation.feature_probabilities import FeatureProbabilitiesError
-from scope_preparation.launch import DEFAULT_ITERATIONS, LaunchError, launch
+from scope_preparation.launch import (
+    DEFAULT_ITERATIONS,
+    DEFAULT_RHO,
+    LaunchError,
+    launch,
+)
 from scope_preparation.mass_spec import CONDITIONS, MassSpecError
 from scope_preparation.prepare import PreparationError, prepare
 from scope_preparation.scope import ScopeError
@@ -142,8 +147,16 @@ def prepare_command(
 )
 @click.option("--threads", type=click.IntRange(min=1), help="The default is every core.")
 @click.option("--seed", type=click.IntRange(min=0), help="The default is a new seed.")
-@click.option("--tau", type=float, help="Outside rate. Mass-spec data only.")
-@click.option("--rho", type=float, help="Unknown rate. Mass-spec data only.")
+@click.option(
+    "--tau",
+    type=click.FloatRange(min=0),
+    help="Outside rate. Required with mass-spec data.",
+)
+@click.option(
+    "--rho",
+    type=click.FloatRange(min=0, min_open=True),
+    help=f"Unknown rate. Mass-spec data only. The default is {DEFAULT_RHO}.",
+)
 def launch_command(
     name: str,
     launch_name: str | None,
