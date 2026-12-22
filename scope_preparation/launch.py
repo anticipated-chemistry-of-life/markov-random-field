@@ -9,12 +9,8 @@ from pathlib import Path
 from scope_preparation import settings
 
 DEFAULT_ITERATIONS = 10_000
-# The unknown rate rho is the unknown molecule's weight per structure proposed for a feature
-# (ADR-0018). 1.4 is 122, the unknown weight ADR-0018 reads off the held-out odds, over the
-# mean of about 87 rows per feature there. It is an input, not an estimate. Its source is to
-# be the pending refit of c = rho * n_f in feature-probabilities (`evaluate-calibration`),
-# with outside structures counted as listed. Every held-out feature there has a molecule, so
-# that refit is a lower bound on rho (ADR-0020).
+# The unknown rate rho is an input, not an estimate (ADR-0018).
+# model_validation/README.md, "The unknown rate rho", says where 1.4 comes from.
 DEFAULT_RHO = 1.4
 # `launch` runs in the pixi environment `prepare`. The build and `acol` need this one.
 BUILD_ENVIRONMENT = "default"

@@ -136,26 +136,51 @@ def test_the_species_is_the_one_that_selected_the_file(workspace):
             "d.mzML": ("Bellis perennis", "R4"),
         }
     )
-    # What the database calls the species of a run plays no part.
     for run in ("R1", "R2", "R3", "R4"):
-        workspace.run(run, [_row(molecule="outside the tree")], species="Bellis perennis")
+        workspace.run(run, [_row(molecule="outside the tree")])
 
     rows = _ms_data(workspace)
 
     # The daisy is outside the scope. The structure outside the molecule tree is kept.
     assert [(row[0], row[2], row[5]) for row in rows] == [
-        ("Prunus_padus", "R1", "outside_the_tree"),
+        # The rows of one species keep the order of the export, which is by stored name.
         ("Prunus_padus", "R2", "outside_the_tree"),
+        ("Prunus_padus", "R1", "outside_the_tree"),
         ("Rosa_canina", "R3", "outside_the_tree"),
+    ]
+    assert workspace.calls() == ["export-scores"]
+
+
+def test_rows_are_ordered_by_the_matched_species_not_the_stored_name(workspace):
+    workspace.annotated(
+        {
+            "a.mzML": ("Rosa damascena", "R1"),
+            # Stored after "Rosa damascena", matched to the species before it.
+            "b.mzML": ("Rosa lutetiana", "R2"),
+            "c.mzML": ("Rosa canina", "R3"),
+        }
+    )
+    for run, extract in (("R1", "E1"), ("R2", "E2"), ("R3", "E3")):
+        workspace.run(run, [_row("F2"), _row("F1")], extract=extract)
+
+    rows = _ms_data(workspace)
+
+    assert [(row[0], row[2], row[4]) for row in rows] == [
+        ("Rosa_canina", "R3", "F2"),
+        ("Rosa_canina", "R3", "F1"),
+        ("Rosa_canina", "R2", "F2"),
+        ("Rosa_canina", "R2", "F1"),
+        ("Rosa_damascena", "R1", "F2"),
+        ("Rosa_damascena", "R1", "F1"),
     ]
 
 
 def test_shared_bytes_and_shared_extracts_are_neither_lost_nor_counted_twice(workspace):
     workspace.annotated(
         {
-            # Two files with equal bytes, under two names of one species: one run.
+            # Two files with equal bytes: one run.
             "a.mzML": ("Rosa canina", "R1"),
-            "copy.mzML": ("Rosa lutetiana", "R1"),
+            "copy.mzML": ("Rosa canina", "R1"),
             # Two runs of one extract, and one of another species with that extract.
             "b.mzML": ("Rosa canina", "R2"),
             "c.mzML": ("Prunus avium", "R3"),
@@ -171,19 +196,6 @@ def test_shared_bytes_and_shared_extracts_are_neither_lost_nor_counted_twice(wor
         ("Rosa_canina", "E7", "R1"),
         ("Rosa_canina", "E7", "R2"),
     ]
-
-
-def test_equal_bytes_under_two_species_stop_preparation(workspace):
-    workspace.annotated(
-        {"a.mzML": ("Rosa canina", "R1"), "b.mzML": ("Prunus avium", "R1")}
-    )
-    workspace.run("R1", [_row()])
-
-    result = _prepare(workspace)
-
-    assert result.exit_code != 0
-    assert "a.mzML" in result.output and "b.mzML" in result.output
-    _assert_incomplete(workspace)
 
 
 def test_annotated_files_are_not_annotated_again(workspace):
@@ -208,7 +220,7 @@ def test_annotated_files_are_not_annotated_again(workspace):
     assert not any(path.name.startswith(".export") for path in out.iterdir())
 
 
-def test_new_files_are_annotated_and_the_output_of_annotate_is_shown(workspace):
+def test_new_files_are_annotated_and_the_output_of_annotate_is_shown(workspace, capfd):
     _one_run(workspace, [_row()])
     workspace.database.write_text("")
 
@@ -216,7 +228,8 @@ def test_new_files_are_annotated_and_the_output_of_annotate_is_shown(workspace):
 
     assert result.exit_code == 0, result.output
     assert workspace.calls() == ["annotate", "export-scores"]
-    assert "SIRIUS analyses a.mzML" in result.output
+    # `annotate` writes to the terminal itself.
+    assert "SIRIUS analyses a.mzML" in capfd.readouterr().out
 
 
 @pytest.mark.parametrize("failing", ["annotate", "export"])
@@ -286,15 +299,82 @@ def test_identical_inputs_give_identical_mass_spec_files(workspace):
     assert (first / "settings.json").read_bytes() == (second / "settings.json").read_bytes()
 
 
-def test_the_name_alone_takes_the_recorded_options(workspace):
+def _filters(workspace) -> list[str]:
+    lines = (workspace.inferences / "roses" / "ms_data.tsv").read_text().splitlines()
+    return [line.split("\t")[3] for line in lines[1:]]
+
+
+def test_the_name_alone_takes_the_recorded_options_and_those_given(workspace):
     _one_run(workspace, [_row()])
     assert _prepare(workspace, "--filter-by", "instrument_type", "--plan").exit_code == 0
 
-    other = workspace.prepare("roses", "--filter-by", "ionization_mode")
-    result = workspace.prepare("roses")
+    result = workspace.prepare("roses", "--max-log-ratio", "0.5")
 
-    assert other.exit_code != 0
-    assert "another request" in other.output
     assert result.exit_code == 0, result.output
-    row = (workspace.inferences / "roses" / "ms_data.tsv").read_text().splitlines()[1]
-    assert row.split("\t")[3] == "Q-Exactive"
+    assert _filters(workspace) == ["Q-Exactive"]
+    assert _settings(workspace)["options"] == {
+        "lotus_only": False,
+        "filter_by": ["instrument_type"],
+        "max_log_ratio": 0.5,
+    }
+
+
+def test_a_scope_given_again_is_a_full_request_that_replaces_the_record(workspace):
+    _one_run(workspace, [_row()])
+    assert _prepare(workspace, "--filter-by", "instrument_type", "--plan").exit_code == 0
+
+    result = _prepare(workspace, "--max-log-ratio", "0.5")
+
+    assert result.exit_code == 0, result.output
+    assert _filters(workspace) == ["pos"]
+    assert _settings(workspace)["options"]["max_log_ratio"] == 0.5
+
+
+@pytest.mark.parametrize("rerun", [("roses",), ("roses", "--taxon", "Rosaceae")])
+def test_lotus_only_after_a_plan_removes_the_mass_spec_files(workspace, rerun):
+    _one_run(workspace, [_row()])
+    assert _prepare(workspace, "--plan").exit_code == 0
+
+    result = workspace.prepare(*rerun, "--lotus-only")
+
+    assert result.exit_code == 0, result.output
+    names = {path.name for path in (workspace.inferences / "roses").iterdir()}
+    assert names == {
+        "request.json",
+        "settings.json",
+        "species.tsv",
+        "molecules.tsv",
+        "lotus.tsv",
+        "species_paper_counts.tsv",
+        "molecules_paper_counts.tsv",
+    }
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_another_scope_is_refused(workspace, finished):
+    _one_run(workspace, [_row()])
+    assert _prepare(workspace, *([] if finished else ["--plan"])).exit_code == 0
+
+    result = workspace.prepare("roses", "--taxon", "Rosa")
+
+    assert result.exit_code != 0
+    assert "another request" in result.output
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("--max-log-ratio", "3"),
+        ("--filter-by", "instrument_type"),
+        ("--lotus-only",),
+        ("--taxon", "Rosaceae", "--max-log-ratio", "3"),
+    ],
+)
+def test_a_finished_inference_refuses_every_change(workspace, change):
+    _one_run(workspace, [_row()])
+    assert _prepare(workspace).exit_code == 0
+
+    result = workspace.prepare("roses", *change)
+
+    assert result.exit_code != 0
+    assert "another request" in result.output

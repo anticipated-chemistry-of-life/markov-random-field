@@ -11,7 +11,12 @@ from scope_preparation.launch import (
     launch,
 )
 from scope_preparation.mass_spec import CONDITIONS, MassSpecError
-from scope_preparation.prepare import PreparationError, prepare
+from scope_preparation.prepare import (
+    PreparationError,
+    Request,
+    prepare,
+    requested_scope,
+)
 from scope_preparation.scope import ScopeError
 
 
@@ -75,18 +80,17 @@ def cli() -> None:
     is_flag=True,
     help=(
         "Finish without the mzML files that are missing from disk or that SIRIUS fails on, "
-        "and record them in settings.json. A file that already failed under this name is "
-        "not tried again: rerun without this option to retry it. An annotate that stops "
+        "and record them in settings.json. A permission for this run only: it is not "
+        "remembered. A file that already failed with the same database and "
+        "feature-probabilities directory is named and not tried again: delete "
+        "failed_files.json in the inference directory to retry it. An annotate that stops "
         "before the end of its batch still stops preparation."
     ),
 )
 @click.option(
     "--feature-probabilities",
     type=click.Path(),
-    help=(
-        "The feature-probabilities directory. Default: ../feature-probabilities. A rerun "
-        "by name of an unfinished inference may give another."
-    ),
+    help="The feature-probabilities directory. Default: ../feature-probabilities.",
 )
 @click.option(
     "--metadata",
@@ -99,8 +103,7 @@ def cli() -> None:
     type=click.Path(),
     help=(
         "The annotation database, for instance one annotated on a cluster. Default: "
-        "db/database.duckdb there. A rerun by name of an unfinished inference may give "
-        "another."
+        "db/database.duckdb there."
     ),
 )
 @click.option(
@@ -126,30 +129,31 @@ def prepare_command(
     lotus_only: bool,
     plan_only: bool,
     allow_missing: bool,
+    feature_probabilities: str | None,
+    metadata: str | None,
+    database: str | None,
     filter_by: list[str] | None,
     max_log_ratio: float | None,
-    **sources: str | None,
 ) -> None:
     """Write the inference directory inferences/NAME.
 
-    NAME alone finishes an interrupted or stopped preparation.
+    NAME alone finishes an interrupted or stopped preparation with the recorded options, but
+    for those given. With a scope, the call gives the full request, defaults included. An
+    unfinished inference may change every option but its scope.
     """
     if taxa and everything:
         raise click.UsageError("give --all or --taxon, not both")
-    given = {key: value for key, value in sources.items() if value is not None}
+    asked = Request(
+        requested_scope(list(taxa), everything),
+        lotus_only,
+        feature_probabilities,
+        metadata,
+        database,
+        filter_by,
+        max_log_ratio,
+    )
     try:
-        choices = {"filter_by": filter_by, "max_log_ratio": max_log_ratio}
-        choices = {key: value for key, value in choices.items() if value is not None}
-        prepare(
-            name,
-            list(taxa),
-            everything,
-            lotus_only,
-            given,
-            plan_only,
-            choices,
-            allow_missing,
-        )
+        prepare(name, asked, plan_only, allow_missing)
     except (
         PreparationError,
         ScopeError,

@@ -99,7 +99,9 @@ assert command in ("annotate", "export-scores"), arguments
 option = lambda name: Path(arguments[arguments.index(name) + 1])
 annotated = option("--db").read_text().split() if option("--db").exists() else []
 with open(option("--metadata-csv"), newline="") as f:
-    names = [row["filename"] for row in csv.DictReader(f, delimiter="\\t")]
+    delimiter = "\\t" if option("--metadata-csv").suffix == ".tsv" else ","
+    taxa = {{row["filename"]: row["taxon_scientific_name"] for row in csv.DictReader(f, delimiter=delimiter)}}
+names = list(taxa)
 present = [name for name in names if (option("--mzml-dir") / name).exists()]
 missing = [name for name in names if name not in present]
 
@@ -145,7 +147,7 @@ if command == "annotate":
     print(f"annotate: processed {{len(present) - len(failed)}} mzML file(s)")
     if failed:
         print(f"{{len(failed)}} file(s) FAILED:", *failed, sep="\\n  - ")
-    sys.exit(1 if failed or missing else 0)
+    sys.exit(3 if failed or missing else 0)
 
 kill_preparation("export")
 if Path("export_fails").exists() and Path("export_fails").read_text() in names:
@@ -164,9 +166,13 @@ header = [
 rows = []
 for run in used:
     content = runs[run]
+    # `annotate` stored the species that its table gave.
+    species = taxa[min(n for n in present if (option("--mzml-dir") / n).read_text() == run)]
     for feature, molecule, mode, instrument, method, correct, incorrect in content["rows"]:
-        rows.append([content["species"], content["extract"], run, mode, instrument, method,
+        rows.append([species, content["extract"], run, mode, instrument, method,
                      feature, molecule, correct, incorrect])
+# The order of `export-scores`.
+rows.sort(key=lambda row: row[:3])
 with open(option("--output"), "w", newline="") as f:
     csv.writer(f, lineterminator="\\n").writerows([header, *rows])
 print(json.dumps({{
@@ -209,19 +215,13 @@ class Workspace:
             if file not in missing:
                 (self.metadata.parent / file).touch()
 
-    def run(
-        self,
-        run: str,
-        rows: list[tuple],
-        extract: str = "E1",
-        species: str = "as annotate stored it",
-    ) -> None:
+    def run(self, run: str, rows: list[tuple], extract: str = "E1") -> None:
         """What the SIRIUS run `run` holds: rows of (feature, molecule, ionization mode,
         instrument type, extraction method, log correct density, log incorrect density).
         """
         path = self.features / "runs.json"
         runs = json.loads(path.read_text()) if path.exists() else {}
-        runs[run] = {"extract": extract, "species": species, "rows": rows}
+        runs[run] = {"extract": extract, "rows": rows}
         path.write_text(json.dumps(runs))
 
     def annotated(self, files: dict[str, tuple[str, str]]) -> None:
@@ -244,7 +244,7 @@ class Workspace:
         return [line.split()[2] for line in lines if "--plan" not in line.split()]
 
     def prepare(self, *arguments: str):
-        if arguments[1:] and "--taxon" in arguments:
+        if "--taxon" in arguments and "--lotus-only" not in arguments:
             arguments = (*arguments, "--feature-probabilities", str(self.features))
         return CliRunner().invoke(cli, ["prepare", *arguments], env=self.env)
 

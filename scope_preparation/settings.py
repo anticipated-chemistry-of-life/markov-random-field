@@ -11,6 +11,7 @@ the output of `acol`.
 
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -21,6 +22,8 @@ LOTUS_RECORDS = "lotus.tsv"
 SPECIES_PAPER_COUNTS = "species_paper_counts.tsv"
 MOLECULE_PAPER_COUNTS = "molecules_paper_counts.tsv"
 DROPPED_FILES = "dropped_files.tsv"
+# The files of the scope that had no SIRIUS run when they were last counted.
+FILES_TO_ANNOTATE = "files_to_annotate.txt"
 MS_DATA = "ms_data.tsv"
 # The files that the last whole batch of `annotate` left without a SIRIUS run.
 FAILED_FILES = "failed_files.json"
@@ -64,27 +67,32 @@ def cache_dir() -> Path:
     return Path(os.environ.get("ACOL_CACHE_DIR") or REPOSITORY / ".cache")
 
 
-def mass_spec_sources(given: dict[str, str]) -> dict[str, str]:
-    """Where the mass-spec data comes from: the paths `given`, and the default for the rest.
+@dataclass(frozen=True)
+class Sources:
+    """Where the mass-spec data comes from."""
 
-    The keys are `feature_probabilities`, `metadata` and `database`. The default location is
-    the sibling directory of this repository, and the two others lie in the location.
-    """
-    location = Path(
-        given.get("feature_probabilities")
-        or REPOSITORY.parent / "feature-probabilities"
-    ).resolve()
-    defaults = {
-        "metadata": location / "mzml" / "dbgi_massive_metadata_20260806.tsv",
-        "database": location / "db" / "database.duckdb",
-    }
-    return {
-        "feature_probabilities": str(location),
-        **{
-            key: str(Path(given.get(key) or path).resolve())
-            for key, path in defaults.items()
-        },
-    }
+    feature_probabilities: str
+    metadata: str
+    database: str
+
+    @classmethod
+    def resolve(
+        cls,
+        feature_probabilities: str | None,
+        metadata: str | None,
+        database: str | None,
+    ) -> "Sources":
+        """The paths given, and the default for the rest. The default location is the
+        sibling directory of this repository, and the two others lie in the location.
+        """
+        location = Path(
+            feature_probabilities or REPOSITORY.parent / "feature-probabilities"
+        ).resolve()
+        return cls(
+            str(location),
+            str(Path(metadata or location / "mzml" / "dbgi_massive_metadata_20260806.tsv").resolve()),
+            str(Path(database or location / "db" / "database.duckdb").resolve()),
+        )
 
 
 def epsilon_prior(records: int, species_leaves: int, molecule_leaves: int) -> dict:

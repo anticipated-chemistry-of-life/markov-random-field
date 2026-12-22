@@ -14,9 +14,11 @@ A cap on the log likelihood ratio, `log_correct_density - log_incorrect_density`
 fitted on, both are tiny and their ratio grows without bound, so one such row decides its
 feature whatever the unknown weight is.
 
-The export of feature-probabilities names a species as its database stores it, which need not
-be what selected the file. So the files of one species are exported on their own, and their
-rows take that species. This also keeps one export small next to the whole scope's.
+The export of the whole scope can take tens of GB, so it is read and written as a stream.
+Its species are the names that the database stores, which `export-scores` holds to be those
+of the metadata table. The same matching that selected the files gives each name its
+species. The export is ordered by stored name, and the file by species, so the rows go
+through one partial file per species.
 """
 
 import shlex
@@ -26,8 +28,8 @@ from pathlib import Path
 
 import polars as pl
 
-from scope_preparation import feature_probabilities, settings
-from scope_preparation.feature_probabilities import SelectedFile, Selection
+from scope_preparation import feature_probabilities, matching, settings
+from scope_preparation.scope import node_name, node_names
 
 SCORES_TO_MS_DATA = {
     "species": "species",
@@ -67,53 +69,25 @@ def _filter_label(conditions: list[str]) -> pl.Expr:
     ).alias("filter")
 
 
-def _read_scores(scores: Path, species: str) -> pl.DataFrame:
-    """The export `scores` of the files of `species`, under the mass-spec column names.
-
-    Names take underscores for spaces, as the leaves of the trees do.
-    """
-    return (
-        pl.read_csv(scores, infer_schema=False)
-        .select([*SCORES_TO_MS_DATA, *CONDITIONS])
-        .rename(SCORES_TO_MS_DATA)
-        .with_columns(
-            species=pl.lit(species.replace(" ", "_")),
-            molecule=pl.col("molecule").str.replace_all(" ", "_"),
-        )
+def _empty(columns: list[str]) -> pl.Expr:
+    """Whether a row lacks any of the columns."""
+    return pl.any_horizontal(
+        pl.col(c).is_null() | (pl.col(c).str.strip_chars() == "") for c in columns
     )
 
 
-def _check_complete(rows: pl.DataFrame, columns: list[str], reason: str) -> None:
-    """Stop with the count and first rows when any of the columns is empty."""
-    missing = rows.filter(
-        pl.any_horizontal(
-            pl.col(c).is_null() | (pl.col(c).str.strip_chars() == "") for c in columns
-        )
-    )
-    if missing.height:
+def _check_complete(
+    rows: pl.LazyFrame, columns: list[str], lacking: int, total: int, reason: str
+) -> None:
+    """Stop with the first rows when `lacking` rows lack any of the columns."""
+    if lacking:
+        first = rows.filter(_empty(columns)).head(5).collect(engine="streaming")
         raise MassSpecError(
-            f"{missing.height} of {rows.height} rows of the scores of "
-            f"{rows['species'][0]} {reason}\nFirst rows:\n{missing.head(5)}"
+            f"{lacking} of {total} rows of the scores {reason}\nFirst rows:\n{first}"
         )
 
 
-def _cap_log_ratio(rows: pl.DataFrame, max_log_ratio: float) -> tuple[pl.DataFrame, int]:
-    """Raise log_incorrect_density where the log ratio exceeds the cap; other rows keep
-    their text. Also gives the number of rows that were raised.
-    """
-    log_correct = pl.col("log_correct_density").cast(pl.Float64)
-    above = (
-        log_correct - pl.col("log_incorrect_density").cast(pl.Float64)
-    ) > max_log_ratio
-    capped = rows.with_columns(
-        log_incorrect_density=pl.when(above)
-        .then((log_correct - max_log_ratio).cast(pl.String))
-        .otherwise(pl.col("log_incorrect_density"))
-    )
-    return capped, rows.select(above.sum()).item()
-
-
-def _apply_model_advice(sources: dict, table: Path, model: dict) -> str:
+def _apply_model_advice(sources: settings.Sources, table: Path, model: dict) -> str:
     command = shlex.join(
         feature_probabilities.annotate_command(sources, table.resolve())
     )
@@ -122,7 +96,7 @@ def _apply_model_advice(sources: dict, table: Path, model: dict) -> str:
         "If `annotate` has not applied that model to these runs yet, apply it yourself. "
         "It reuses every SIRIUS run, but it starts SIRIUS, so preparation does not do it "
         "when no file needs annotating:\n"
-        f"  cd {shlex.quote(sources['feature_probabilities'])} && {command}\n"
+        f"  cd {shlex.quote(sources.feature_probabilities)} && {command}\n"
         "Then prepare this inference again by its name."
     )
 
@@ -130,104 +104,148 @@ def _apply_model_advice(sources: dict, table: Path, model: dict) -> str:
 def _write_rows(
     out: Path,
     work: Path,
-    sources: dict,
-    selection: Selection,
+    sources: settings.Sources,
     table: Path,
-    options: dict,
+    species: pl.DataFrame,
+    filter_by: list[str],
+    max_log_ratio: float | None,
 ) -> dict:
-    """Export the scores species by species into `work` and append them to `out`.
+    """Export the scores of the files of `table` into `work` and write them to `out`.
 
-    Gives the calibration model of the exports.
+    Gives the calibration model of the export.
     """
-    files: dict[str, list[SelectedFile]] = {}
-    for file in selection.files:
-        files.setdefault(file.species, []).append(file)
+    scores = work / "scores.csv"
+    report = feature_probabilities.export_scores(sources, table, scores)
+    model = {
+        "id": report["kde_model_id"],
+        "artifact_path": report["kde_model_artifact_path"],
+    }
+    rows = (
+        pl.scan_csv(scores, infer_schema=False)
+        .select([*SCORES_TO_MS_DATA, *CONDITIONS])
+        .rename(SCORES_TO_MS_DATA)
+    )
 
-    filter_by, max_log_ratio = options["filter_by"], options["max_log_ratio"]
-    model = None
-    # The species that each run was exported for.
-    species_of_run: dict[str, str] = {}
-    written = capped = 0
-    with open(out, "wb") as sink:
-        for number, species in enumerate(sorted(files), start=1):
-            print(
-                f"Exporting the scores of {species} ({number} of {len(files)})",
-                flush=True,
-            )
-            species_table = work / f"metadata{table.suffix}"
-            feature_probabilities.write_table(
-                species_table, selection.header, files[species]
-            )
-            scores = work / "scores.csv"
-            report = feature_probabilities.export_scores(sources, species_table, scores)
-            exported_with = {
-                "id": report["kde_model_id"],
-                "artifact_path": report["kde_model_artifact_path"],
-            }
-            if model not in (None, exported_with):
-                raise MassSpecError(
-                    "a new calibration model was fitted while the scores were exported; "
-                    "prepare this inference again by its name"
-                )
-            model = exported_with
+    log_correct = pl.col("log_correct_density").cast(pl.Float64, strict=False)
+    log_incorrect = pl.col("log_incorrect_density").cast(pl.Float64, strict=False)
+    above = (
+        pl.lit(False)
+        if max_log_ratio is None
+        else (log_correct - log_incorrect) > max_log_ratio
+    )
+    per_name = (
+        rows.group_by("species")
+        .agg(
+            total=pl.len(),
+            without_density=_empty(DENSITY_COLUMNS).sum(),
+            without_condition=_empty(filter_by).sum(),
+            capped=above.sum(),
+        )
+        .collect(engine="streaming")
+    )
+    total = per_name["total"].sum()
+    _check_complete(
+        rows,
+        DENSITY_COLUMNS,
+        per_name["without_density"].sum(),
+        total,
+        _apply_model_advice(sources, table, model),
+    )
+    _check_complete(
+        rows,
+        filter_by,
+        per_name["without_condition"].sum(),
+        total,
+        f"lack a condition of the filter label ({', '.join(filter_by)}).",
+    )
 
-            rows = _read_scores(scores, species)
-            scores.unlink()
-            for run in rows["run"].unique(maintain_order=True):
-                other = species_of_run.setdefault(run, species)
-                if other != species:
-                    names = [f.filename for f in (*files[other], *files[species])]
-                    raise MassSpecError(
-                        f"SIRIUS run {run} belongs to files of both {other} and "
-                        f"{species}: some of these files have identical bytes, and one "
-                        "run cannot count for two species. Correct the metadata table: "
-                        + ", ".join(names)
-                    )
-            _check_complete(rows, DENSITY_COLUMNS, _apply_model_advice(sources, table, model))
-            _check_complete(
-                rows,
-                filter_by,
-                f"lack a condition of the filter label ({', '.join(filter_by)}).",
-            )
-            if max_log_ratio is not None:
-                rows, raised = _cap_log_ratio(rows, max_log_ratio)
-                capped += raised
-            rows.with_columns(_filter_label(filter_by)).select(
-                MS_DATA_HEADER
-            ).write_csv(sink, separator="\t", include_header=number == 1)
-            written += rows.height
+    stored = per_name["species"]
+    matched = matching.match(stored, species)["species"]
+    order = sorted(set(matched))
+    ranks = {name: rank for rank, name in enumerate(order)}
+
     if max_log_ratio is not None:
-        print(f"capped {capped} of {written} rows at a log ratio of {max_log_ratio}")
-    print(f"Wrote {written} rows of mass-spec data")
+        # A row above the cap takes a new text; every other row keeps its own.
+        rows = rows.with_columns(
+            log_incorrect_density=pl.when(above)
+            .then((log_correct - max_log_ratio).cast(pl.String))
+            .otherwise(pl.col("log_incorrect_density"))
+        )
+    parts = work / "species"
+    if order:
+        (
+            rows.with_columns(
+                rank=pl.col("species").replace_strict(
+                    stored, [ranks[name] for name in matched], return_dtype=pl.Int64
+                ),
+                species=pl.col("species").replace_strict(
+                    stored, [node_name(name) for name in matched]
+                ),
+                molecule=node_names("molecule"),
+            )
+            .with_columns(_filter_label(filter_by))
+            .select([*MS_DATA_HEADER, "rank"])
+            .sink_csv(
+                pl.PartitionBy(
+                    parts, key="rank", include_key=False, approximate_bytes_per_file=None
+                ),
+                separator="\t",
+                include_header=False,
+                mkdir=True,
+            )
+        )
+    scores.unlink()
+
+    with open(out, "wb") as sink:
+        sink.write(("\t".join(MS_DATA_HEADER) + "\n").encode())
+        for rank in range(len(order)):
+            # A large species can have several parts, numbered in the order of its rows.
+            for part in sorted((parts / f"rank={rank}").iterdir()):
+                with open(part, "rb") as source:
+                    shutil.copyfileobj(source, sink)
+                part.unlink()
+
+    if max_log_ratio is not None:
+        capped = per_name["capped"].sum()
+        print(f"capped {capped} of {total} rows at a log ratio of {max_log_ratio}")
+    print(f"Wrote {total} rows of mass-spec data")
     return model
 
 
 def write(
     directory: Path,
-    sources: dict,
-    selection: Selection,
+    sources: settings.Sources,
     table: Path,
-    options: dict,
+    species: pl.DataFrame,
+    filter_by: list[str],
+    max_log_ratio: float | None,
 ) -> dict:
-    """Write the mass-spec file of `selection`, whose metadata table is `table`, into
-    `directory`, and give the calibration model of its densities.
+    """Write the mass-spec file of the files that `table` names into `directory`, and give
+    the calibration model of its densities. `species` is the whole species table.
 
-    The file appears under its name only when it is complete, and the exports that it is
-    built from are removed.
+    The file appears under its name only when it is complete, and the export that it is
+    built from is removed.
     """
     out = directory / settings.MS_DATA
     partial = out.with_name(out.name + ".partial")
     # What an interrupted preparation can leave.
     out.unlink(missing_ok=True)
-    for left_over in directory.glob(".export-*"):
-        shutil.rmtree(left_over)
+    remove_left_overs(directory)
 
+    print("Exporting the scores", flush=True)
     try:
         with tempfile.TemporaryDirectory(prefix=".export-", dir=directory) as work:
             model = _write_rows(
-                partial, Path(work), sources, selection, table, options
+                partial, Path(work), sources, table, species, filter_by, max_log_ratio
             )
         partial.replace(out)
     finally:
         partial.unlink(missing_ok=True)
     return model
+
+
+def remove_left_overs(directory: Path) -> None:
+    """Remove what an interrupted export left in `directory`."""
+    (directory / (settings.MS_DATA + ".partial")).unlink(missing_ok=True)
+    for left_over in directory.glob(".export-*"):
+        shutil.rmtree(left_over)
