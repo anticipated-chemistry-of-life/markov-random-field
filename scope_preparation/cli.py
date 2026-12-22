@@ -65,9 +65,22 @@ def cli() -> None:
     ),
 )
 @click.option(
+    "--allow-missing",
+    is_flag=True,
+    help=(
+        "Finish without the mzML files that are missing from disk or that SIRIUS fails on, "
+        "and record them in settings.json. A file that already failed under this name is "
+        "not tried again: rerun without this option to retry it. An annotate that stops "
+        "before the end of its batch still stops preparation."
+    ),
+)
+@click.option(
     "--feature-probabilities",
     type=click.Path(),
-    help="The feature-probabilities directory. Default: ../feature-probabilities.",
+    help=(
+        "The feature-probabilities directory. Default: ../feature-probabilities. A rerun "
+        "by name of an unfinished inference may give another."
+    ),
 )
 @click.option(
     "--metadata",
@@ -78,7 +91,11 @@ def cli() -> None:
     "--db",
     "database",
     type=click.Path(),
-    help="The annotation database. Default: db/database.duckdb there.",
+    help=(
+        "The annotation database, for instance one annotated on a cluster. Default: "
+        "db/database.duckdb there. A rerun by name of an unfinished inference may give "
+        "another."
+    ),
 )
 @click.option(
     "--filter-by",
@@ -102,13 +119,14 @@ def prepare_command(
     everything: bool,
     lotus_only: bool,
     plan_only: bool,
+    allow_missing: bool,
     filter_by: list[str] | None,
     max_log_ratio: float | None,
     **sources: str | None,
 ) -> None:
     """Write the inference directory inferences/NAME.
 
-    NAME alone finishes an interrupted preparation.
+    NAME alone finishes an interrupted or stopped preparation.
     """
     if taxa and everything:
         raise click.UsageError("give --all or --taxon, not both")
@@ -116,7 +134,16 @@ def prepare_command(
     try:
         choices = {"filter_by": filter_by, "max_log_ratio": max_log_ratio}
         choices = {key: value for key, value in choices.items() if value is not None}
-        prepare(name, list(taxa), everything, lotus_only, given, plan_only, choices)
+        prepare(
+            name,
+            list(taxa),
+            everything,
+            lotus_only,
+            given,
+            plan_only,
+            choices,
+            allow_missing,
+        )
     except (
         PreparationError,
         ScopeError,

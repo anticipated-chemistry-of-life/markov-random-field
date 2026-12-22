@@ -5,6 +5,10 @@ from pathlib import Path
 from scope_preparation import feature_probabilities, lotus, mass_spec, scope, settings
 
 
+# The sources that a rerun by name of an unfinished inference may replace.
+MOVABLE = ("feature_probabilities", "database")
+
+
 class PreparationError(Exception):
     """A request that the directory of that name does not allow."""
 
@@ -47,7 +51,8 @@ def _recorded_request(
     """The request that `directory` was started with, or None for a new directory.
 
     Without a scope the caller names the inference only, and takes what was recorded. Anything
-    the caller does give must agree with the record.
+    the caller does give must agree with the record. An unfinished inference takes new MOVABLE
+    paths this way: they say where the annotations are, not what the scope is.
     """
     path = directory / settings.REQUEST
     if not path.exists():
@@ -60,6 +65,10 @@ def _recorded_request(
         return None
     recorded = settings.read_json(path)
     if asked is None:
+        complete = (directory / settings.SETTINGS).exists()
+        if not complete and "mass_spec" in recorded:
+            moved = settings.mass_spec_sources(sources)
+            recorded["mass_spec"] |= {k: moved[k] for k in MOVABLE if k in sources}
         asked = recorded["scope"]
         lotus_only = lotus_only or recorded["options"]["lotus_only"]
         sources = {**recorded.get("mass_spec", {}), **sources}
@@ -84,6 +93,7 @@ def prepare(
     sources: dict[str, str],
     plan_only: bool,
     choices: dict,
+    allow_missing: bool,
 ) -> Path:
     directory = settings.inference_dir(name)
     asked = _requested_scope(taxa, everything)
@@ -96,12 +106,19 @@ def prepare(
             )
         request = _request(asked, lotus_only, sources, choices)
     lotus_only = request["options"]["lotus_only"]
-    if lotus_only and (plan_only or sources or choices):
+    if lotus_only and (plan_only or allow_missing or sources or choices):
         raise PreparationError(
             "a LOTUS-only inference has no mass-spec data: it takes no --plan, "
-            "--feature-probabilities, --metadata, --db, --filter-by or --max-log-ratio"
+            "--allow-missing, --feature-probabilities, --metadata, --db, --filter-by or "
+            "--max-log-ratio"
         )
     if not new and (directory / settings.SETTINGS).exists():
+        completed = settings.read_json(directory / settings.SETTINGS)
+        if allow_missing and not completed.get("allow_missing"):
+            raise PreparationError(
+                f"{directory} was prepared without --allow-missing, and nothing was "
+                "written. Choose another name."
+            )
         print(f"{directory} is already prepared")
         return directory
     data = lotus.read(settings.cache_dir())
@@ -128,9 +145,21 @@ def prepare(
         )
         if plan_only:
             return directory
-        if missing:
+        left_out = feature_probabilities.annotate_scope(
+            directory,
+            request["mass_spec"],
+            selection,
+            needed,
+            missing,
+            allow_missing,
+        )
+        selection, kept_table = feature_probabilities.leave_out(
+            directory, request["mass_spec"], selection, set(left_out)
+        )
+        if not selection.files:
             raise PreparationError(
-                "these files of the scope are missing from disk: " + ", ".join(missing)
+                "every file of the scope is left out; to prepare without mass-spec data, "
+                "give --lotus-only under another name"
             )
 
     species_tree = scope.species_tree(selected)
@@ -157,9 +186,15 @@ def prepare(
             directory,
             request["mass_spec"],
             selection,
-            bool(needed),
+            kept_table,
             request["options"],
         )
+        mass_spec_results["allow_missing"] = allow_missing
+        mass_spec_results["left_out"] = [
+            {"filename": name, "reason": reason} for name, reason in left_out.items()
+        ]
+        if left_out:
+            print(f"Left out {len(left_out)} files; they are in {settings.SETTINGS}")
 
     counts = {
         "lotus_records": lotus_records.height,

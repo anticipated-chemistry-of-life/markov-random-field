@@ -1,4 +1,4 @@
-"""Annotate the files of a scope and write the mass-spec file that `acol --ms_data` takes.
+"""Write the mass-spec file of a scope's annotated files, the one that `acol --ms_data` takes.
 
 The file is tab-separated, with the columns MS_DATA_HEADER and one row per proposed structure
 of every feature. A feature's unknown weight scales with its number of rows, candidate or not,
@@ -206,17 +206,15 @@ def write(
     directory: Path,
     sources: dict,
     selection: Selection,
-    needs_annotating: bool,
+    table: Path,
     options: dict,
 ) -> dict:
-    """Write the mass-spec file of `selection` into `directory`, and give the calibration
-    model of its densities.
+    """Write the mass-spec file of `selection`, whose metadata table is `table`, into
+    `directory`, and give the calibration model of its densities.
 
-    `annotate`, which starts SIRIUS, runs only with `needs_annotating`. The file appears
-    under its name only when it is complete, and the exports that it is built from are
-    removed.
+    The file appears under its name only when it is complete, and the exports that it is
+    built from are removed.
     """
-    table = feature_probabilities.scope_table(directory, sources)
     out = directory / settings.MS_DATA
     partial = out.with_name(out.name + ".partial")
     # What an interrupted preparation can leave.
@@ -224,8 +222,6 @@ def write(
     for left_over in directory.glob(".export-*"):
         shutil.rmtree(left_over)
 
-    if needs_annotating:
-        feature_probabilities.annotate(sources, table)
     try:
         with tempfile.TemporaryDirectory(prefix=".export-", dir=directory) as work:
             model = _write_rows(

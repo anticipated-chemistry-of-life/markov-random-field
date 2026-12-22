@@ -208,15 +208,15 @@ def test_annotated_files_are_not_annotated_again(workspace):
     assert not any(path.name.startswith(".export") for path in out.iterdir())
 
 
-def test_new_files_are_annotated_and_the_output_of_annotate_is_shown(workspace, capfd):
+def test_new_files_are_annotated_and_the_output_of_annotate_is_shown(workspace):
     _one_run(workspace, [_row()])
     workspace.database.write_text("")
 
-    _ms_data(workspace)
+    result = _prepare(workspace)
 
+    assert result.exit_code == 0, result.output
     assert workspace.calls() == ["annotate", "export-scores"]
-    # Written by the process itself to the terminal, not collected by preparation.
-    assert "SIRIUS analyses a.mzML" in capfd.readouterr().out
+    assert "SIRIUS analyses a.mzML" in result.output
 
 
 @pytest.mark.parametrize("failing", ["annotate", "export"])
@@ -228,8 +228,8 @@ def test_a_failure_leaves_the_inference_incomplete_and_resumable(workspace, fail
     workspace.run("R2", [_row()])
     if failing == "annotate":
         workspace.database.write_text("")
-        broken = workspace.features / "annotate_fails"
-        broken.touch()
+        broken = workspace.features / "failing"
+        broken.write_text("b.mzML")
     else:
         broken = workspace.features / "export_fails"
         broken.write_text("b.mzML")
