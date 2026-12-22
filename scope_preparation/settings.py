@@ -20,6 +20,8 @@ MOLECULE_TREE = "molecules.tsv"
 LOTUS_RECORDS = "lotus.tsv"
 SPECIES_PAPER_COUNTS = "species_paper_counts.tsv"
 MOLECULE_PAPER_COUNTS = "molecules_paper_counts.tsv"
+DROPPED_FILES = "dropped_files.tsv"
+MS_DATA = "ms_data.tsv"
 REQUEST = "request.json"
 SETTINGS = "settings.json"
 LAUNCHES = "launches"
@@ -56,6 +58,29 @@ def launch_dir(inference: str, launch: str) -> Path:
 def cache_dir() -> Path:
     """The directory that holds downloads. `ACOL_CACHE_DIR` moves it."""
     return Path(os.environ.get("ACOL_CACHE_DIR") or REPOSITORY / ".cache")
+
+
+def mass_spec_sources(given: dict[str, str]) -> dict[str, str]:
+    """Where the mass-spec data comes from: the paths `given`, and the default for the rest.
+
+    The keys are `feature_probabilities`, `metadata` and `database`. The default location is
+    the sibling directory of this repository, and the two others lie in the location.
+    """
+    location = Path(
+        given.get("feature_probabilities")
+        or REPOSITORY.parent / "feature-probabilities"
+    ).resolve()
+    defaults = {
+        "metadata": location / "mzml" / "dbgi_massive_metadata_20260806.tsv",
+        "database": location / "db" / "database.duckdb",
+    }
+    return {
+        "feature_probabilities": str(location),
+        **{
+            key: str(Path(given.get(key) or path).resolve())
+            for key, path in defaults.items()
+        },
+    }
 
 
 def epsilon_prior(records: int, species_leaves: int, molecule_leaves: int) -> dict:
