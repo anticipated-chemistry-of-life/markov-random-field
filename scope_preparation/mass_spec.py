@@ -1,18 +1,16 @@
 """Write the mass-spec file of a scope's annotated files, the one that `acol --ms_data` takes.
 
 The file is tab-separated, with the columns MS_DATA_HEADER and one row per proposed structure
-of every feature. The number of rows of a feature, candidate or not, scales its unknown weight
-and is part of its evidence ratios (ADR-0022), so acol must see the rows it later skips. Every
-value is read as text, so a log evidence ratio reaches acol exactly as feature-probabilities
-wrote it.
+of every feature. The number of rows of a feature scales its unknown weight and is part of its
+evidence ratios (ADR-0022). acol must therefore see also the rows it later skips. Every value is
+read as text, so a log evidence ratio reaches acol exactly as feature-probabilities wrote it.
 
 `filter` is a label built from acquisition conditions, ionization mode alone by default. It
 joins the chosen conditions with `-`. Whitespace and `_` inside a condition also become `-`,
 because acol rejects a filter label that holds either.
 
-A cap on the log evidence ratio replaces the value of a row above it. It was made for the
-likelihood ratio, which grows without bound far outside the data it was fitted on. An evidence
-ratio should not need it.
+A cap on the log evidence ratio replaces the value of a row above it. An evidence ratio should
+not need one (ADR-0022).
 
 The export of the whole scope can take tens of GB, so it is read and written as a stream.
 Its species are the names that the database stores, which `export-scores` holds to be those

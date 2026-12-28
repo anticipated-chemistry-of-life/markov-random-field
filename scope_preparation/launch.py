@@ -9,8 +9,8 @@ from pathlib import Path
 from scope_preparation import settings
 
 DEFAULT_ITERATIONS = 10_000
-# The unknown rate rho is an input, not an estimate (ADR-0018). 1 keeps the unknown odds of the
-# ground truth, which the evidence ratios already hold (ADR-0022).
+# The unknown rate rho is an input, not an estimate (ADR-0018). The evidence ratios already hold
+# the odds of the unknown molecule in the ground truth, and 1 keeps them (ADR-0022).
 DEFAULT_RHO = 1.0
 # `launch` runs in the pixi environment `prepare`. The build and `acol` need this one.
 BUILD_ENVIRONMENT = "default"

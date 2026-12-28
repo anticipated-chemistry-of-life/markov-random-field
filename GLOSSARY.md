@@ -205,7 +205,7 @@ A proposed structure that is not a molecule leaf. It has no cell in the field, s
 _Avoid_: off-tree row, non-leaf row, external candidate
 
 **Evidence ratio**:
-How strongly the evidence favours one proposed structure over the unknown molecule: the odds between the two, times the number of proposed structures of the feature. feature-probabilities fits it from all the scores of the feature, and the mass-spec file carries its log. It is all the model reads of the scores: within one feature, a candidate's weight is its prior times its evidence ratio, and an outside structure's weight is the outside rate times its evidence ratio. Not a probability, and not bounded by 1. Written `r`.
+How strongly the evidence favours one proposed structure over the unknown molecule: the odds between the two, times the number of proposed structures of the feature. feature-probabilities fits it from the CSI:FingerID score, the score of the molecular formula, and the rank and confidence of SIRIUS. The mass-spec file carries its log. It is all the model reads of the scores: within one feature, a candidate's weight is its prior times its evidence ratio, and an outside structure's weight is the outside rate times its evidence ratio. Not a probability, and not bounded by 1. Written `r`.
 _Avoid_: likelihood ratio (a different value, which needs another unknown rate), calibration score, relative calibration score, PHRED score
 
 **Correct density**:

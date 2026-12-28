@@ -259,7 +259,7 @@ Output: `--write_assignment_posterior` writes, for each feature, the fraction of
 | ADR-0012 (2026-10-15) | correct density divided by the feature's best row | fixed fraction $c=0.1$ | only one density (correct) was available |
 | ADR-0018 (2026-11-02) | $\Lambda=g_1/g_0$ | $\rho\,n_f$ | best-row division is exact only if $g_0$ is flat. It is not, and the held-out evaluation confirmed it |
 | ADR-0020 (2026-11-04) | $\Lambda$ | $\rho\,n_f+\tau\sum_{\text{outside}}\Lambda_j$ | in the real export 82% of proposed structures are outside structures, and 73% of features have an outside structure as their best match |
-| ADR-0022 (2026-12-28) | evidence ratio $r$ | $\rho\,n_f+\tau\sum_{\text{outside}}r_j$, default $\rho$ from 1.4 to 1 | the evidence ratio reads all the SIRIUS scores of the feature and predicts better on held-out features. It already holds the odds of $U$ |
+| ADR-0022 (2026-12-28) | evidence ratio $r$ | $\rho\,n_f+\tau\sum_{\text{outside}}r_j$, default $\rho$ from 1.4 to 1 | the evidence ratio also reads the score of the molecular formula, and the rank and confidence of SIRIUS. It predicts better on held-out features. It already holds the odds of $U$ |
 
 ### 6.7 Why not MEMO
 

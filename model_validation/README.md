@@ -281,17 +281,17 @@ uv run python simulate_independent.py --mass_spec dense --g0_draw_shape 1     # 
 uv run python simulate_independent.py --mass_spec dense --g0_draw_shape 1.5   # ..._ms_dense_g0sweep_a1.5
 ```
 
-With `--g0_draw_shape a`, every wrong row scores x ~ Beta(a, 3), and the g0 of the written
+With `--g0_draw_shape a`, every wrong row scores x ~ Beta(a, 3), and the g0 of the likelihood
 ratio is the Beta(1, 3) density, with the log ln 3 + 2 ln(1 − x), at each row's score, whatever
 a is. True rows, lists and every other draw are those of the flat scenario of the same seed:
 a wrong score is the Beta(a, 3) inverse CDF at the same uniform draw, so the families of one
 seed differ in the wrong scores alone. Without the option the density is flat, as before.
 
-- **Correct non-flat g0, a = 1, suffix `_g0beta13`.** The written g0 is the density the wrong
+- **Correct non-flat g0, a = 1, suffix `_g0beta13`.** The g0 of the ratio is the density the wrong
   scores are drawn from. ρ and τ are derived above for any g₀ that is the true density of
   wrong scores, so the model is exact here and the scenario is gated like the flat one.
 - **Distortion sweep, a ∈ {1.25, 1.5, 2}, suffix `_g0sweep_a<a>`.** Beta(a, 3) puts more mass
-  on high scores than the written Beta(1, 3) does, so a decoy's likelihood ratio is too large
+  on high scores than Beta(1, 3) does, so a decoy's likelihood ratio is too large
   where it scores high. This is the direction that puts false presence into the field. The
   sweep has no gate: the [difference report](#difference-report) prints its scores against
   the `_g0beta13` family of the same seeds and layout.
@@ -324,7 +324,7 @@ outside family, `..._outside`, does not match it.
   assignment puts its 1 on `<unlisted>`. With Beta(5, 1) true scores this is rare.
   `meta.json` counts these features under `mass_spec.n_truths_below_k`, and the cut ones
   under `mass_spec.n_cut_features`.
-- **Densities.** The g1 and g0 of the written ratio are histograms with 20 equal bins on [0, 1]:
+- **Densities.** The g1 and g0 of the likelihood ratio are histograms with 20 equal bins on [0, 1]:
   g1 of the listed true rows of a calibration set, and g0 of its listed wrong rows. An empty
   bin gets the density 10⁻³, so every written log ratio is finite. The calibration set is
   10,000 features, each of a true structure drawn uniformly from the M + P structures, with

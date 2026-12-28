@@ -124,7 +124,7 @@ from src.independent.scenario import (
     type=click.FloatRange(min=1.0),
     default=None,
     help="With --mass_spec: draw wrong scores from Beta(A, 3) and take the Beta(1, 3) density "
-    "as the g0 of the written ratio. 1 is the correct non-flat incorrect density (suffix "
+    "as the g0 of the likelihood ratio. 1 is the correct non-flat incorrect density (suffix "
     "_g0beta13). Above 1, decoys score higher than that g0 says: the distortion sweep uses 1.25, "
     "1.5 and 2 (suffix _g0sweep_a<A>). Unset keeps the flat density.",
 )
@@ -134,7 +134,7 @@ from src.independent.scenario import (
     default=None,
     help="With --mass_spec and --outside_pool: SIRIUS-style Top-k. Each feature draws a pool "
     "of N_f structures, N_f log-normal with median 40 and the spread that cuts 15% of the "
-    "features, and lists the top min(N_f, K) by score. The densities of the written ratio are "
+    "features, and lists the top min(N_f, K) by score. The densities of the likelihood ratio are "
     "histograms fit on the listed rows of a calibration set. The report uses 200 (suffix "
     "_topk<K>). Unset lists every proposed structure.",
 )

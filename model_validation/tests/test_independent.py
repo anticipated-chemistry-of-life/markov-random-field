@@ -1263,7 +1263,7 @@ def test_the_longest_candidate_list_is_an_option():
     assert lengths.min() == 1
 
 
-def test_the_incorrect_density_that_the_written_ratio_divides_by_is_an_option():
+def test_the_incorrect_density_that_the_likelihood_ratio_divides_by_is_an_option():
     # With a flat correct density as well, every ratio is e^0 / e^-1.5.
     with tempfile.TemporaryDirectory() as tmp:
         out, _, _ = _ms_scenario(
@@ -1337,7 +1337,7 @@ def test_the_correct_non_flat_g0_divides_by_the_beta_1_3_density_at_each_score()
 
 
 @pytest.mark.parametrize("a", [1.25, 1.5, 2.0])
-def test_the_distortion_sweep_keeps_the_written_g0_at_beta_1_3_while_the_draws_change_with_a(a):
+def test_the_distortion_sweep_keeps_g0_at_beta_1_3_while_the_draws_change_with_a(a):
     with tempfile.TemporaryDirectory() as tmp:
         out, _, _ = _ms_scenario(tmp, **_with_options(g0_draw_shape=1.0))
         correct = _ms_files(out)[0]
@@ -1676,7 +1676,7 @@ def _histogram_log_density(x: np.ndarray) -> np.ndarray:
     return np.log(np.where(density > 0, density, mass_spec.DENSITY_FLOOR))
 
 
-def test_the_written_densities_are_histograms_fit_on_the_listed_rows_of_the_calibration_set():
+def test_the_fitted_densities_are_histograms_of_the_listed_rows_of_the_calibration_set():
     truth = _topk_truth()
     calibration = truth.calibration
 

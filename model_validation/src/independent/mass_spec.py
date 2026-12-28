@@ -173,7 +173,7 @@ class MassSpecOptions:
             if not (math.isfinite(self.g0_draw_shape) and self.g0_draw_shape >= 1.0):
                 raise ValueError(
                     f"g0_draw_shape must be finite and >= 1, not {self.g0_draw_shape}: below 1 "
-                    "decoys would score lower than the Beta(1, 3) of the written ratio says."
+                    "decoys would score lower than the Beta(1, 3) of the likelihood ratio says."
                 )
             if self.incorrect_shape != 1.0 or self.log_incorrect_density != 0.0:
                 raise ValueError(
@@ -217,12 +217,11 @@ class MassSpecOptions:
 
 G0_SHAPE_B = 3.0
 """The second shape parameter, b, of the Beta(a, 3) wrong-score draw and of the Beta(1, 3)
-that the written ratio divides by."""
+that the likelihood ratio divides by."""
 
 
-def written_log_g0(x: np.ndarray) -> np.ndarray:
-    """The Beta(1, 3) log density, ln 3 + 2 ln(1 - x): the incorrect density that the written
-    ratio of a scenario with `g0_draw_shape` divides by."""
+def beta_1_3_log_density(x: np.ndarray) -> np.ndarray:
+    """ln 3 + 2 ln(1 - x): the log incorrect density of a scenario with `g0_draw_shape`."""
     return np.log(G0_SHAPE_B) + (G0_SHAPE_B - 1.0) * np.log1p(-x)
 
 
@@ -263,8 +262,8 @@ def _log_histogram(x: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class HistogramDensities:
-    """The g1 and g0 of the written ratio of a Top-k scenario: histograms of the calibration
-    set's listed true rows and listed wrong rows."""
+    """The g1 and g0 of the likelihood ratio of a Top-k scenario: histograms of the
+    calibration set's listed true rows and listed wrong rows."""
 
     log_g1: np.ndarray
     log_g0: np.ndarray
@@ -627,7 +626,7 @@ def _draw_feature(
         if options.g0_draw_shape is None:
             log_incorrect = np.full(len(x), options.log_incorrect_density)
         else:
-            log_incorrect = written_log_g0(x)
+            log_incorrect = beta_1_3_log_density(x)
     return Feature(
         species=species,
         extract=extract,
