@@ -1039,7 +1039,7 @@ def test_the_dense_layout_has_two_runs_per_species_leaf_each_of_one_extract_and_
 
     assert list(data.columns) == [
         "species", "extract", "run", "filter", "feature", "molecule",
-        "log_correct_density", "log_incorrect_density",
+        "log_evidence_ratio",
     ]  # fmt: skip
     runs = data[["species", "run"]].drop_duplicates()
     assert set(runs["species"]) == set(species.leaf_names())
@@ -1263,21 +1263,24 @@ def test_the_longest_candidate_list_is_an_option():
     assert lengths.min() == 1
 
 
-def test_the_written_incorrect_density_is_an_option():
+def test_the_incorrect_density_that_the_written_ratio_divides_by_is_an_option():
+    # With a flat correct density as well, every ratio is e^0 / e^-1.5.
     with tempfile.TemporaryDirectory() as tmp:
-        out, _, _ = _ms_scenario(tmp, **_with_options(log_incorrect_density=-1.5))
+        out, _, _ = _ms_scenario(
+            tmp, **_with_options(correct_shape=1.0, log_incorrect_density=-1.5)
+        )
         data, _ = _ms_files(out)
 
-    assert (data["log_incorrect_density"] == -1.5).all()
+    assert (data["log_evidence_ratio"] == 1.5).all()
 
 
 def test_the_correct_score_distribution_is_an_option():
-    # Beta(1, 1) is flat, so the log correct density is 0 at every score.
+    # Beta(1, 1) is flat, so the log ratio is 0 at every score.
     with tempfile.TemporaryDirectory() as tmp:
         out, _, _ = _ms_scenario(tmp, **_with_options(correct_shape=1.0))
         data, _ = _ms_files(out)
 
-    assert (data["log_correct_density"] == 0.0).all()
+    assert (data["log_evidence_ratio"] == 0.0).all()
 
 
 def test_the_incorrect_score_distribution_is_an_option():
@@ -1295,7 +1298,7 @@ def test_the_incorrect_score_distribution_is_an_option():
     marked = data.merge(true_rows, on=FEATURE + ["molecule"], how="left", indicator=True)
     wrong = marked[marked["_merge"] == "left_only"]
     assert len(wrong) > 0
-    assert np.isclose(wrong["log_correct_density"], np.log(2.0), atol=1e-2).mean() > 0.999
+    assert np.isclose(wrong["log_evidence_ratio"], np.log(2.0), atol=1e-2).mean() > 0.999
 
 
 # --------------------------------------------------------------------------
@@ -1303,24 +1306,34 @@ def test_the_incorrect_score_distribution_is_an_option():
 # --------------------------------------------------------------------------
 
 
-def _scores_and_written_g0(out: pathlib.Path):
-    """Every row's score, recovered from its written Beta(5, 1) log correct density
-    ln 5 + 4 ln x, with its written log incorrect density and whether it is a wrong row."""
-    data, truth = _ms_files(out)
-    x = np.exp((data["log_correct_density"].to_numpy() - np.log(5.0)) / 4.0)
-    return x, data["log_incorrect_density"].to_numpy(), ~_true_rows(data, truth)
+def _log_ratio_over_beta_1_3(x: np.ndarray) -> np.ndarray:
+    """ln of the Beta(5, 1) density 5 x^4 over the Beta(1, 3) density 3 (1 - x)^2."""
+    return np.log(5.0) + 4.0 * np.log(x) - np.log(3.0) - 2.0 * np.log1p(-x)
 
 
-def test_the_correct_non_flat_g0_writes_the_beta_1_3_log_density_at_each_wrong_score():
+def _scores_from_ratios(log_ratio: np.ndarray) -> np.ndarray:
+    """The score of each row of a scenario with `g0_draw_shape`. `_log_ratio_over_beta_1_3`
+    rises with the score, so its table inverts it."""
+    grid = np.linspace(0.0, 1.0, 100_001)[1:-1]
+    return np.interp(log_ratio, _log_ratio_over_beta_1_3(grid), grid)
+
+
+def test_the_correct_non_flat_g0_divides_by_the_beta_1_3_density_at_each_score():
     with tempfile.TemporaryDirectory() as tmp:
+        out, _, _ = _ms_scenario(tmp)
+        flat = _ms_files(out)[0]["log_evidence_ratio"].to_numpy()
         out, _, _ = _ms_scenario(tmp, **_with_options(g0_draw_shape=1.0))
-        x, log_g0, wrong = _scores_and_written_g0(out)
+        data, truth = _ms_files(out)
 
-    assert wrong.sum() > 5_000
-    # Beta(1, 3) has density 3 (1 - x)^2.
-    assert np.allclose(log_g0, np.log(3.0) + 2.0 * np.log1p(-x), atol=1e-6)
-    # The wrong scores are drawn from it: Beta(1, 3) has mean 1/4.
-    assert x[wrong].mean() == pytest.approx(0.25, abs=0.01)
+    log_ratio = data["log_evidence_ratio"].to_numpy()
+    true = _true_rows(data, truth)
+    # A true row has the same score in the flat scenario of the same seed, where its log
+    # ratio is ln 5 + 4 ln x.
+    x = np.exp((flat[true] - np.log(5.0)) / 4.0)
+    assert np.allclose(log_ratio[true], _log_ratio_over_beta_1_3(x), atol=1e-6)
+    # The wrong scores are drawn from Beta(1, 3), which has mean 1/4.
+    assert (~true).sum() > 5_000
+    assert _scores_from_ratios(log_ratio[~true]).mean() == pytest.approx(0.25, abs=0.01)
 
 
 @pytest.mark.parametrize("a", [1.25, 1.5, 2.0])
@@ -1329,21 +1342,18 @@ def test_the_distortion_sweep_keeps_the_written_g0_at_beta_1_3_while_the_draws_c
         out, _, _ = _ms_scenario(tmp, **_with_options(g0_draw_shape=1.0))
         correct = _ms_files(out)[0]
         out, _, _ = _ms_scenario(tmp, **_with_options(g0_draw_shape=a))
-        swept = _ms_files(out)[0]
-        x, log_g0, wrong = _scores_and_written_g0(out)
+        swept, truth = _ms_files(out)
 
-    assert np.allclose(log_g0, np.log(3.0) + 2.0 * np.log1p(-x), atol=1e-6)
+    true = _true_rows(swept, truth)
+    log_ratio = swept["log_evidence_ratio"].to_numpy()
     # Beta(a, 3) has mean a / (a + 3), above Beta(1, 3)'s 1/4: decoys score higher
-    # than the written density says.
-    assert x[wrong].mean() == pytest.approx(a / (a + 3.0), abs=0.01)
-    # Only the wrong scores move: the features, their lists and the true rows' scores
-    # are those of the correct scenario of the same seed.
+    # than the density that the ratio divides by says.
+    x = _scores_from_ratios(log_ratio[~true])
+    assert x.mean() == pytest.approx(a / (a + 3.0), abs=0.01)
+    # Only the wrong scores move: the features, their lists and the true rows' ratios,
+    # so also the density they divide by, are those of the correct scenario of the same seed.
     assert swept[FEATURE + ["molecule"]].equals(correct[FEATURE + ["molecule"]])
-    true = ~wrong
-    assert np.array_equal(
-        swept["log_correct_density"].to_numpy()[true],
-        correct["log_correct_density"].to_numpy()[true],
-    )
+    assert np.array_equal(log_ratio[true], correct["log_evidence_ratio"].to_numpy()[true])
 
 
 def test_each_incorrect_density_type_has_its_own_name_that_the_other_families_globs_miss():
@@ -1389,17 +1399,19 @@ def test_each_incorrect_density_type_has_its_own_name_that_the_other_families_gl
 # the filter label in their names (#126): with `filter_proba_positive_` written back as
 # `filter_proba_`, the parameter files hash to the previous pins. Re-taken for #129: the filter
 # indices are now drawn from the Beta(0.5, 0.5) bin masses and mean the bin centre, so the data
-# and the rung scripts change.
+# and the rung scripts change. The data files were re-taken when `log_evidence_ratio` replaced the
+# two log densities (#153): with the old header and the log incorrect density of 0.0 written back,
+# they hash to the previous pins.
 PRE_OUTSIDE_POOL_HASHES = {
     "dense": {
-        mass_spec.DATA_FILE: "cecaa87614e65c991b25abb893dca055fa486cd28096560ce6a8da9f7b6680cb",
+        mass_spec.DATA_FILE: "690c767f2f64dd0a3e1c129cd2103079f41f33830b670870b65c775f5c862dae",
         mass_spec.ASSIGNMENT_FILE: "608df25eb524106aad7002f284d53d5a0fef36faa8a75f213528a69941c26798",
         scenario.SIMULATE_PARAMETERS: "f12c228793e6077badfaab654d38f1f7d2ea33b66fbb47a49159693aef57adf1",
         "meta.json": "d33f72d927aace2917cd77f421348bdcdfc7ba0857e97253b5301ecd766e42e8",
         "rung3_from_data_lm.sh": "3d544b28d556f33b0244e8313359a3828358d5ddcd9ad9ab8cf86a9f92779670",
     },
     "sparse": {
-        mass_spec.DATA_FILE: "8d9a1bbb4039b8d01c36432058af015dc3f4ea190f3316d345054e433b58906d",
+        mass_spec.DATA_FILE: "adb3446351c694771cefa2c5ddd0ed7c58e3b5b546c794387068593bb30d114a",
         mass_spec.ASSIGNMENT_FILE: "e405c2bf0e72ae695bc5580e402b4f6ee0f49df8be4dd87c45c17fc4e8ee2cd3",
         scenario.SIMULATE_PARAMETERS: "63f72082cbf305bef969864b6136c83babb441760012bd8aaf722ef754246c38",
         "meta.json": "e28df4464dcb22958a9a1bfebda4465ea9a40756328b6d2f22f03311c2ece62c",
@@ -1566,7 +1578,6 @@ def test_a_scenario_with_a_pool_has_its_own_name_that_the_well_specified_glob_mi
 TOP_K = 200
 TOPK_OUTSIDE_POOL = 512
 """With the 32 leaves, 544 structures: more than k, so a pool can be cut."""
-DENSITY_COLUMNS = ["log_correct_density", "log_incorrect_density"]
 
 
 def _topk_options(**overrides) -> mass_spec.MassSpecOptions:
@@ -1691,20 +1702,19 @@ def test_the_written_densities_are_histograms_fit_on_the_listed_rows_of_the_cali
     assert g0[-5:].mean() > 1.2 * g0[:5].mean()
 
 
-def test_the_calibration_set_has_its_own_seed_stream_and_every_written_log_density_is_finite():
+def test_the_calibration_set_has_its_own_seed_stream_and_every_written_log_ratio_is_finite():
     with tempfile.TemporaryDirectory() as tmp:
         out, _, _ = _topk_scenario(tmp, calibration_features=2_000)
         small = _ms_files(out)[0]
         out, _, _ = _topk_scenario(tmp)
         full = _ms_files(out)[0]
 
-    # Another calibration set changes the written densities and none of the scenario's draws.
+    # Another calibration set changes the written ratios and none of the scenario's draws.
     assert small[FEATURE + ["molecule"]].equals(full[FEATURE + ["molecule"]])
-    assert not small["log_incorrect_density"].equals(full["log_incorrect_density"])
-    for column in DENSITY_COLUMNS:
-        assert np.isfinite(full[column]).all(), column
-        # One value per histogram bin at most.
-        assert full[column].nunique() <= mass_spec.DENSITY_BINS, column
+    assert not small["log_evidence_ratio"].equals(full["log_evidence_ratio"])
+    assert np.isfinite(full["log_evidence_ratio"]).all()
+    # One value per histogram bin at most.
+    assert full["log_evidence_ratio"].nunique() <= mass_spec.DENSITY_BINS
 
 
 def test_the_topk_scenario_has_its_own_name_that_the_outside_glob_misses():

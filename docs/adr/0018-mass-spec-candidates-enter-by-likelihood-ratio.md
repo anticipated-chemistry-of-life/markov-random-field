@@ -2,6 +2,8 @@
 
 _Supersedes [ADR-0012](0012-mass-spec-scores-enter-only-relative-to-their-features-best-row.md). The 1/16-nat grid and the argument that every assignment move reads only ratios within one feature carry over from it; the reference and the unknown molecule's value do not._
 
+_Superseded in part by [ADR-0022](0022-mass-spec-candidates-enter-by-evidence-ratio.md): a candidate's evidence ratio takes the place of its likelihood ratio, and the unknown rate is a correction to the odds of the unknown molecule. The form of the weights and the bins stay valid._
+
 A candidate's weight is its **likelihood ratio**, its correct density divided by its incorrect density. The **unknown weight** of a feature is $\rho\,n_f$, where $\rho$ is the unknown rate and $n_f$ the number of structures proposed for the feature, candidates or not. ADR-0012 divided the correct density by the feature's best row and gave the unknown molecule one fixed value. That is exact only if the incorrect density is flat in CSI:FingerID score, and it is not. feature-probabilities now fits and exports both densities (its ADR 0004).
 
 ## Why the ratio, and why $n_f$

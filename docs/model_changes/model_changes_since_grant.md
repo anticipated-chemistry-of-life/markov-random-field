@@ -19,7 +19,7 @@ Every claim about the current model points to an ADR or a source file. Where the
 | Rate discretisation | Precompute a grid of rate values | Not done. The closed form, and transition counts, make it unnecessary | ADR-0003, ADR-0016 |
 | LOTUS | $R_{ms}=(1-e^{-\gamma_0P_m})(1-e^{-\gamma_1Q_s})$, raw paper counts | Same form on $\log(1+\text{count})$; proper Gamma prior on each $\gamma$, Beta prior on $\epsilon$ | `TLotusMath.h`, `Types.h` |
 | Collapse over extra dimensions | $x(m,s)=\min(1,\sum\cdots)$ | Removed: LOTUS is indexed on both trees | ADR-0005 |
-| Mass spectrometry | Simulate a profile with ViMMS, compare **MEMO vectors**, error $\epsilon$ | Per-feature candidate structures scored by a **likelihood ratio**, latent **assignments**, filter and contamination probabilities | ADR-0012 → ADR-0018 → ADR-0020 |
+| Mass spectrometry | Simulate a profile with ViMMS, compare **MEMO vectors**, error $\epsilon$ | Per-feature candidate structures scored by an **evidence ratio**, latent **assignments**, filter and contamination probabilities | ADR-0012 → ADR-0018 → ADR-0020 → ADR-0022 |
 | Diagnostic data | none | **Simple error model** $D$, rate $\epsilon_{\text{simple}}$ | `src/simple_error_model/` |
 | Sampler | "MCMC" | Eight-state block update at each leaf pair; Gibbs walk on internal nodes; Metropolis moves on parameters and assignments | ADR-0005, ADR-0010, ADR-0019 |
 
@@ -112,7 +112,7 @@ graph TD
   Y --> D["simple error model D (ε_simple)"]
   Y --> MS["mass spec: detections (η, κ)"]
   A["assignments A"] --> MS
-  A --> SC["feature scores (likelihood ratios, ρ, τ)"]
+  A --> SC["feature scores (evidence ratios, ρ, τ)"]
 ```
 
 **The link is a noisy AND.** Each tree-field cell is corrupted independently with probability $\omega$, and $Y$ is the AND of the two corrupted cells:
@@ -168,7 +168,7 @@ The block update needs every data source to factorise over cells. That is why th
 
 ---
 
-## 6. Mass spectrometry: from MEMO vectors to likelihood ratios
+## 6. Mass spectrometry: from MEMO vectors to evidence ratios
 
 ### 6.1 What the grant proposed
 
@@ -191,9 +191,9 @@ None of that is in the code: no ViMMS, no MEMO, no Spec2Vec. The observation is 
 | **Assignment** $A_{rf}$ | the latent candidate or $U$ that explains $f$. Within a run a molecule explains at most one feature |
 | **Detected** $d_{rm}$ | $1$ iff some feature of run $r$ is assigned to molecule $m$ |
 
-Each proposed structure carries two densities over (CSI:FingerID score, ion mass), fitted upstream in `feature-probabilities`: $g_1$ among correct identifications and $g_0$ among incorrect ones. The model reads only their ratio, the **likelihood ratio** $\Lambda_j=g_1(x_j)/g_0(x_j)$.
+Each proposed structure carries one value, the log of its **evidence ratio** $r_j$, fitted upstream in `feature-probabilities` (ADR-0022): $\ln r_j=u_j-z_f+\ln n_f$, where $u_j$ is the fitted score of the structure, $z_f$ that of the unknown molecule and $n_f$ the number of proposed structures.
 
-The mass-spec file (`--ms_data`) is tab-separated with the header `species extract run filter feature molecule log_correct_density log_incorrect_density`, one row per proposed structure. Every row of a run names the same extract and filter. A filter label is not empty and holds neither whitespace nor `_`. The assignment posterior has the header `species extract run feature molecule fraction`, one row per species, run, feature and explanation.
+The mass-spec file (`--ms_data`) is tab-separated with the header `species extract run filter feature molecule log_evidence_ratio`, one row per proposed structure. Every row of a run names the same extract and filter. A filter label is not empty and holds neither whitespace nor `_`. The assignment posterior has the header `species extract run feature molecule fraction`, one row per species, run, feature and explanation.
 
 ### 6.3 The likelihood
 
@@ -210,22 +210,22 @@ P(d=1\mid Y=1)=\eta_{km}\ (\text{filter probability}),\qquad P(d=1\mid Y=0)=\kap
 $$
 
 $$
-w_f(m)=\Lambda_{fm}\ \text{for a candidate } m,\qquad
-w_f(U)=W_{U,f}=\rho\,n_f\;+\;\tau\!\!\sum_{j\in\text{outside}(f)}\!\!\Lambda_j .
+w_f(m)=r_{fm}\ \text{for a candidate } m,\qquad
+w_f(U)=W_{U,f}=\rho\,n_f\;+\;\tau\!\!\sum_{j\in\text{outside}(f)}\!\!r_j .
 $$
 
 Here $n_f$ is the number of proposed structures of $f$, outside ones included. $\rho$ is the **unknown rate** (`--ms_unknown_rate`, required, no default) and $\tau$ the **outside rate**.
 
-Why this form (ADR-0018): suppose the true structure sits among the proposed ones like any other row, and rows are independent given the truth. Then $P(A=m\mid x)\propto\pi_m\,\frac{g_1(x_m)}{g_0(x_m)}\prod_j g_0(x_j)$ and $P(A=U\mid x)\propto\pi_U\prod_j g_0(x_j)$. The shared product cancels. If proposed structures are drawn uniformly from $M$, the odds of $U$ grow linearly with $n_f$. On 73,768 held-out ground-truth features this weighting raised top-1 accuracy from 0.358 to 0.496 and lowered log-loss from 2.04 to 1.55, compared with the previous best-row weighting.
+Why this form (ADR-0018, ADR-0022): it was derived for the likelihood ratio $g_1/g_0$ of a score, where the odds of $U$ grow linearly with $n_f$. The evidence ratio fits the same form, because its factor $n_f$ cancels the one in $\rho\,n_f$. With every prior, $\rho$ and $\tau$ at 1, the posterior is the one `feature-probabilities` fitted. On held-out ground-truth features that SIRIUS did not train on, the evidence ratio lowered log-loss from 1.608 to 1.404 in positive mode and from 1.586 to 1.495 in negative mode, compared with the likelihood ratio.
 
 Read as a single move, sending feature $f$ from $U$ to candidate $m$ multiplies the density by
 
 $$
-\frac{\Lambda_{fm}}{W_{U,f}}\times
+\frac{r_{fm}}{W_{U,f}}\times
 \begin{cases}\eta_{km}/(1-\eta_{km}) & Y_{sm}=1\\ \kappa/(1-\kappa) & Y_{sm}=0\end{cases}
 $$
 
-That is the likelihood ratio times the candidate's **detection odds** (`msms_data.cpp`, `calculate_LL_ratio_for_assignment_move`). $\tau$ is the outside-structure counterpart of those detection odds, for a molecule with no cell in $Y$ (ADR-0020).
+That is the evidence ratio times the candidate's **detection odds** (`msms_data.cpp`, `calculate_LL_ratio_for_assignment_move`). $\tau$ is the outside-structure counterpart of those detection odds, for a molecule with no cell in $Y$ (ADR-0020).
 
 **Binning.** Within each feature, every weight is stored as an 8-bit bin $b=\mathrm{round}(16(\ln w_{\max,f}-\ln w))$, i.e. on a 1/16-nat grid below the feature's largest weight, the unknown weight included. Weights more than $255/16$ nats below the maximum are clamped. Every move compares weights within one feature, so the per-feature offset cancels (ADR-0012 grid, kept by ADR-0018).
 
@@ -246,10 +246,10 @@ and $(1,1)$ for a species without runs. This pair is multiplied into the block u
 | $A_{rf}$ | `TMassSpecRun::_current_assignments` | one per feature | latent. Metropolis–Hastings with five move types (to $U$, from $U$, swap, move to a free candidate, swap with $U$). `--ms_proba_move_to_unknown` $\beta$ (default 0.1) is the probability of proposing a return to $U$. Features are drawn at random; visiting them in order biases the stationary distribution (`msms_run.cpp`). Starts at $U$ |
 | $\eta_{km}$ | `filter_proba` | filters × molecule leaves, traced as `filter_proba_<filter>_<molecule leaf>` | bin-centre grid $(i+\tfrac12)/255$, $i\in\{0,\ldots,254\}$ (never 0 or 1), Beta(0.5, 0.5) prior as bin masses (U-shaped, `--filter_proba_prior_parameters`, ADR-0021), independent per element, every element starts at $i=127$, $p=\tfrac12$ |
 | $\kappa$ | `contamination_proba` | scalar | Beta(0.3, 5), starts at 0.001 |
-| $\rho$ | `--ms_unknown_rate` | scalar | **input**, not estimated (ADR-0018). Source: a fit on held-out ground truth, which is a lower bound |
+| $\rho$ | `--ms_unknown_rate` | scalar | **input**, not estimated (ADR-0018). A correction to the odds of $U$ in the ground truth. `launch` defaults to 1, "as in the ground truth", which is a lower bound for field data (ADR-0022) |
 | $\tau$ | `--ms_outside_rate` | scalar | **input**, not estimated (ADR-0020). Required with `--ms_data`, no default, finite and $\ge 0$. Plug-in value from a pilot run, checked against $\{0.01, 0.1, 1\}$ |
 
-Output: `--write_assignment_posterior` writes, for each feature, the fraction of iterations it spent on each candidate, and splits $U$'s share (ADR-0020): each outside structure $j$ gets $P(U)\,\tau\Lambda_j/W_{U,f}$, and the remainder $P(U)\,\rho\,n_f/W_{U,f}$ goes under the reserved name `<unlisted>`. There is no `<unknown>` row.
+Output: `--write_assignment_posterior` writes, for each feature, the fraction of iterations it spent on each candidate, and splits $U$'s share (ADR-0020): each outside structure $j$ gets $P(U)\,\tau r_j/W_{U,f}$, and the remainder $P(U)\,\rho\,n_f/W_{U,f}$ goes under the reserved name `<unlisted>`. There is no `<unknown>` row.
 
 ### 6.6 How the unknown weight evolved
 
@@ -259,6 +259,7 @@ Output: `--write_assignment_posterior` writes, for each feature, the fraction of
 | ADR-0012 (2026-10-15) | correct density divided by the feature's best row | fixed fraction $c=0.1$ | only one density (correct) was available |
 | ADR-0018 (2026-11-02) | $\Lambda=g_1/g_0$ | $\rho\,n_f$ | best-row division is exact only if $g_0$ is flat. It is not, and the held-out evaluation confirmed it |
 | ADR-0020 (2026-11-04) | $\Lambda$ | $\rho\,n_f+\tau\sum_{\text{outside}}\Lambda_j$ | in the real export 82% of proposed structures are outside structures, and 73% of features have an outside structure as their best match |
+| ADR-0022 (2026-12-28) | evidence ratio $r$ | $\rho\,n_f+\tau\sum_{\text{outside}}r_j$, default $\rho$ from 1.4 to 1 | the evidence ratio reads all the SIRIUS scores of the feature and predicts better on held-out features. It already holds the odds of $U$ |
 
 ### 6.7 Why not MEMO
 
@@ -268,7 +269,7 @@ No ADR or commit records the decision to drop the ViMMS + MEMO route. What the r
 |---|---|
 | ViMMS losses during extraction / LC / fragmentation | filter probability $\eta_{km}$ per (filter, molecule) |
 | MEMO per-entry error $\epsilon$ | contamination $\kappa$, plus the unknown molecule absorbing unexplained features |
-| ISDB-LOTUS in-silico spectra | CSI:FingerID candidate lists, calibrated to $g_1/g_0$ upstream |
+| ISDB-LOTUS in-silico spectra | CSI:FingerID candidate lists, calibrated to evidence ratios upstream |
 | Sample vector $\bm\xi_i$ (species, tissue, …) | run = (species, run id). Extract and filter are labels of the run, and neither is a tree dimension |
 
 ---
@@ -347,3 +348,4 @@ The grant does not mention validation. The repository now has:
 | 0019 | 11-03 | sampler | Holding a variable conditions the block on it |
 | 0020 | 11-04 | **model (MS)** | Outside structures add $\tau\sum\Lambda_j$ to the unknown weight |
 | 0021 | 12-14 | **model (MS)** | Filter probability: U-shaped Beta bin-mass prior on a bin-centre grid |
+| 0022 | 12-28 | **model (MS)** | Candidates by evidence ratio $r$ in place of the likelihood ratio, default $\rho=1$ |

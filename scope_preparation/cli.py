@@ -118,8 +118,8 @@ def cli() -> None:
     "--max-log-ratio",
     type=click.FloatRange(min=0, min_open=True),
     help=(
-        "Cap on log_correct_density - log_incorrect_density, in nats. A row above it gets "
-        "log_incorrect_density raised to log_correct_density minus the cap. Default: no cap."
+        "Cap on log_evidence_ratio, in nats. A row above it gets the cap as its value. "
+        "Default: no cap."
     ),
 )
 def prepare_command(
@@ -187,7 +187,11 @@ def prepare_command(
 @click.option(
     "--rho",
     type=click.FloatRange(min=0, min_open=True),
-    help=f"Unknown rate. Mass-spec data only. The default is {DEFAULT_RHO}.",
+    help=(
+        "Unknown rate, a correction to the odds of the unknown molecule. 1 means as in the "
+        "ground truth, a lower bound for field data. Mass-spec data only. The default is "
+        f"{DEFAULT_RHO:g}."
+    ),
 )
 def launch_command(
     name: str,

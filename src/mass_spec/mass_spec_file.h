@@ -3,7 +3,7 @@
 //
 // The file is tab-separated. Its header is exactly
 //
-//     species  extract  run  filter  feature  molecule  log_correct_density  log_incorrect_density
+//     species  extract  run  filter  feature  molecule  log_evidence_ratio
 //
 // and every row names one structure proposed for one feature. A run is a (species leaf, run id)
 // pair. Its extract and its filter are labels that every row of the run must repeat. Two runs of
@@ -12,14 +12,14 @@
 // labels of the loaded runs. The loader indexes them in sorted order of label. The order of the
 // rows does not change them. A filter that no loaded run names is not one of them.
 //
-// A candidate's weight is its likelihood ratio, exp(log correct density - log incorrect density).
-// A feature's unknown weight is rho n_f + tau sum LR. Here rho is the unknown rate, and n_f
-// counts every proposed structure of the feature, candidate or not. The outside rate is tau. The
-// sum runs over the outside structures of the feature: its proposed structures that are not
-// molecule leaves. At tau = 0 the unknown weight is rho n_f.
+// A candidate's weight is its evidence ratio r, exp(log evidence ratio). A feature's unknown
+// weight is rho n_f + tau sum r. Here rho is the unknown rate, and n_f counts every proposed
+// structure of the feature, candidate or not. The outside rate is tau. The sum runs over the
+// outside structures of the feature: its proposed structures that are not molecule leaves. At
+// tau = 0 the unknown weight is rho n_f.
 //
 // Each weight enters as a bin on a 1/16-nat grid, relative to the largest weight of its feature,
-// the unknown weight included. See ADR-0018 and ADR-0020.
+// the unknown weight included. See ADR-0018, ADR-0020 and ADR-0022.
 //
 // No USE_MS_DATA guard covers this file. It compiles, and its tests run, in every build
 // configuration.
@@ -53,7 +53,7 @@ struct TLoadReport {
 	size_t skipped_species     = 0;
 	/// Distinct molecules that are not molecule leaves, among the rows of kept species.
 	size_t skipped_molecules   = 0;
-	/// Outside structures in the loaded features, counted by row. Each one's likelihood ratio
+	/// Outside structures in the loaded features, counted by row. Each one's evidence ratio
 	/// enters the unknown weight of its feature, times tau.
 	size_t outside_structures  = 0;
 	/// Features of kept species with no candidate left.
@@ -69,7 +69,7 @@ struct TLoadReport {
 struct TFeatureOutside {
 	/// The molecule name of each outside structure, as the file gave it.
 	std::vector<std::string> molecules;
-	/// log(tau LR_j) of each outside structure, exact and not binned. -inf at tau = 0.
+	/// log(tau r_j) of each outside structure, exact and not binned. -inf at tau = 0.
 	std::vector<double> log_weights;
 	/// log(rho n_f): the part of the unknown weight that is not an outside structure.
 	double log_rho_n_f = 0.0;
@@ -108,8 +108,7 @@ struct TLoaded {
 /// - a duplicate (species, run, feature, molecule) row;
 /// - a run whose rows disagree on the filter or the extract;
 /// - a filter label that is empty or holds whitespace or `_`;
-/// - a log density that is not a finite number, a missing one included;
-/// - a likelihood ratio whose log is not finite;
+/// - a log evidence ratio that is not a finite number, a missing one included;
 /// - a rho that is not positive and finite, or a tau that is negative or not finite;
 /// - a molecule leaf named `UNKNOWN_MOLECULE_NAME` or `UNLISTED_MOLECULE_NAME`.
 [[nodiscard]] TLoaded load(const std::string &filename,

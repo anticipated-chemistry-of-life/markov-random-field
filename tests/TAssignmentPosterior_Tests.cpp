@@ -13,18 +13,18 @@ namespace {
 const std::vector<std::string> SPECIES   = {"Ilex"};
 const std::vector<std::string> MOLECULES = {"caffeine", "quercetin"};
 
-constexpr std::string_view HEADER = "species\textract\trun\tfilter\tfeature\tmolecule\tlog_correct_"
-                                    "density\tlog_incorrect_density\n";
+constexpr std::string_view HEADER =
+    "species\textract\trun\tfilter\tfeature\tmolecule\tlog_evidence_ratio\n";
 
-/// One row of run `run` of the extract e1, whose likelihood ratio is e^`log_ratio`. The density
-/// is written in full precision, so that the ratio the loader reads is the one the test names.
+/// One row of run `run` of the extract e1, whose evidence ratio is e^`log_ratio`. It is written
+/// in full precision, so that the ratio the loader reads is the one the test names.
 std::string run_row(const std::string &run, const std::string &feature, const std::string &molecule,
                     double log_ratio) {
-	std::ostringstream log_correct;
-	log_correct.precision(17);
-	log_correct << -2.5 + log_ratio;
-	return "Ilex\te1\t" + run + "\tpositive\t" + feature + "\t" + molecule + "\t" +
-	       log_correct.str() + "\t-2.5\n";
+	std::ostringstream value;
+	value.precision(17);
+	value << log_ratio;
+	return "Ilex\te1\t" + run + "\tpositive\t" + feature + "\t" + molecule + "\t" + value.str() +
+	       "\n";
 }
 
 /// One row of the run r1.
@@ -155,7 +155,7 @@ TEST(TAssignmentPosterior_Tests, an_outside_rate_of_zero_writes_zero_for_every_o
 
 TEST(TAssignmentPosterior_Tests,
      a_dominant_outside_structure_takes_the_unknown_molecules_fraction) {
-	// e^800 overflows a double. The split stays on the log scale: tau LR = e^800, rho n_f = 2.
+	// e^800 overflows a double. The split stays on the log scale: tau r = e^800, rho n_f = 2.
 	const auto features =
 	    write_and_parse(row("f1", "caffeine", 0.0) + row("f1", "aspirin", 800.0), 1.0, 1.0, 1);
 

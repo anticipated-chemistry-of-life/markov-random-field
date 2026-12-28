@@ -2,6 +2,8 @@
 
 _Supersedes the section "Rows outside the molecule tree" of [ADR-0018](0018-mass-spec-candidates-enter-by-likelihood-ratio.md). The rest of ADR-0018 stays valid._
 
+_Superseded in part by [ADR-0022](0022-mass-spec-candidates-enter-by-evidence-ratio.md): the evidence ratio takes the place of the likelihood ratio, and $\rho$ no longer comes from the fit of $c=\rho\,n_f$. The form of the unknown weight and the outside rate stay valid._
+
 An outside structure is a proposed structure that is not a molecule leaf. ADR-0018 counted it toward $n_f$ and discarded its likelihood ratio. Now the unknown weight of feature $f$ is
 
 $$W_{U,f}=\rho\,n_f+\tau\sum_{j\in\text{outside}(f)}\frac{g_1(x_j)}{g_0(x_j)},$$

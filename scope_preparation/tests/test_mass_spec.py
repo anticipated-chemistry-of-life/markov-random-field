@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-HEADER = "species\textract\trun\tfilter\tfeature\tmolecule\tlog_correct_density\tlog_incorrect_density"
+HEADER = "species\textract\trun\tfilter\tfeature\tmolecule\tlog_evidence_ratio"
 
 
 def _row(
@@ -13,10 +13,9 @@ def _row(
     mode="pos",
     instrument="Q Exactive",
     method="ethyl_acetate",
-    correct="-1.5",
-    incorrect="-2.5",
+    ratio="1.5",
 ):
-    return (feature, molecule, mode, instrument, method, correct, incorrect)
+    return (feature, molecule, mode, instrument, method, ratio)
 
 
 def _one_run(workspace, rows, taxon="Rosa canina"):
@@ -48,11 +47,12 @@ def _assert_incomplete(workspace):
 
 
 def test_default_label_is_the_ionization_mode(workspace):
-    _one_run(workspace, [_row(), _row("F2", "BBBBBBBBBBBBBB", "neg", correct="-0.5", incorrect="-3.0")])
+    # The value reaches the file as the export wrote it, digit for digit.
+    _one_run(workspace, [_row(), _row("F2", "BBBBBBBBBBBBBB", "neg", ratio="-3.10000000000000009")])
 
     assert _ms_data(workspace) == [
-        ["Rosa_canina", "E1", "R1", "pos", "F1", "AAAAAAAAAAAAAA", "-1.5", "-2.5"],
-        ["Rosa_canina", "E1", "R1", "neg", "F2", "BBBBBBBBBBBBBB", "-0.5", "-3.0"],
+        ["Rosa_canina", "E1", "R1", "pos", "F1", "AAAAAAAAAAAAAA", "1.5"],
+        ["Rosa_canina", "E1", "R1", "neg", "F2", "BBBBBBBBBBBBBB", "-3.10000000000000009"],
     ]
 
 
@@ -85,27 +85,26 @@ def test_max_log_ratio_caps_only_rows_above_it(workspace):
     workspace.annotated(
         {"a.mzML": ("Rosa canina", "R1"), "b.mzML": ("Prunus avium", "R2")}
     )
-    # log ratio 252.5: capped to 10 by raising the incorrect density.
-    workspace.run("R1", [_row(correct="-53.0", incorrect="-305.5")])
-    # log ratio exactly 10, and a negative one: written as exported.
-    workspace.run(
-        "R2",
-        [
-            _row(correct="-2.50", incorrect="-12.50"),
-            _row("F2", correct="-400.0", incorrect="-12.0"),
-        ],
-    )
+    workspace.run("R1", [_row(ratio="252.5")])
+    # Exactly the cap, and a negative value: written as exported.
+    workspace.run("R2", [_row(ratio="10.00"), _row("F2", ratio="-388.0")])
 
     result = _prepare(workspace, "--max-log-ratio", "10")
 
     assert result.exit_code == 0, result.output
     assert "capped 1 of 3 rows" in result.output
     lines = (workspace.inferences / "roses" / "ms_data.tsv").read_text().splitlines()
-    assert sorted(line.split("\t")[6:] for line in lines[1:]) == [
-        ["-2.50", "-12.50"],
-        ["-400.0", "-12.0"],
-        ["-53.0", "-63.0"],
-    ]
+    assert [line.split("\t")[6:] for line in lines[1:]] == [["10.00"], ["-388.0"], ["10.0"]]
+
+
+@pytest.mark.parametrize("value", ["nan", "inf"])
+def test_max_log_ratio_does_not_hide_a_value_that_is_not_finite(workspace, value):
+    # `acol` refuses such a value, so the cap must not turn it into a finite one.
+    _one_run(workspace, [_row(ratio=value)])
+
+    [row] = _ms_data(workspace, "--max-log-ratio", "10")
+
+    assert row[6] == value
 
 
 def test_max_log_ratio_must_be_positive(workspace):
@@ -211,10 +210,7 @@ def test_annotated_files_are_not_annotated_again(workspace):
         "max_log_ratio": None,
     }
     assert settings["mass_spec"]["metadata"] == str(workspace.metadata)
-    assert settings["calibration_model"] == {
-        "id": 2,
-        "artifact_path": "models/newest.pkl",
-    }
+    assert settings["calibration_model_id"] == 2
     out = workspace.inferences / "roses"
     assert {path.name for path in out.iterdir()} >= {"species.tsv", "lotus.tsv"}
     assert not any(path.name.startswith(".export") for path in out.iterdir())
@@ -255,7 +251,7 @@ def test_a_failure_leaves_the_inference_incomplete_and_resumable(workspace, fail
     broken.unlink()
     resumed = workspace.prepare("roses")
     assert resumed.exit_code == 0, resumed.output
-    assert _settings(workspace)["calibration_model"]["id"] == 2
+    assert _settings(workspace)["calibration_model_id"] == 2
 
 
 def test_a_missing_file_stops_preparation_before_annotating(workspace):
@@ -271,15 +267,15 @@ def test_a_missing_file_stops_preparation_before_annotating(workspace):
     _assert_incomplete(workspace)
 
 
-def test_a_structure_without_densities_stops_and_says_how_to_apply_the_model(workspace):
-    _one_run(workspace, [_row(), _row("F2", correct="", incorrect="")])
+def test_a_structure_without_a_value_stops_and_says_how_to_apply_the_model(workspace):
+    _one_run(workspace, [_row(), _row("F2", ratio="")])
 
     result = _prepare(workspace)
 
     assert result.exit_code != 0
     assert "1 of 2 rows" in result.output
     assert "uv run --frozen annotate" in result.output
-    assert "models/newest.pkl" in result.output
+    assert "calibration model 2" in result.output
     assert workspace.calls() == ["export-scores"]
     _assert_incomplete(workspace)
 

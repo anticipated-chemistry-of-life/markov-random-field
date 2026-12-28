@@ -1,18 +1,18 @@
 """Write the mass-spec file of a scope's annotated files, the one that `acol --ms_data` takes.
 
 The file is tab-separated, with the columns MS_DATA_HEADER and one row per proposed structure
-of every feature. A feature's unknown weight scales with its number of rows, candidate or not,
-so acol must see the rows it later skips. Every value is read as text, so a log density
-reaches acol exactly as feature-probabilities wrote it.
+of every feature. The number of rows of a feature, candidate or not, scales its unknown weight
+and is part of its evidence ratios (ADR-0022), so acol must see the rows it later skips. Every
+value is read as text, so a log evidence ratio reaches acol exactly as feature-probabilities
+wrote it.
 
 `filter` is a label built from acquisition conditions, ionization mode alone by default. It
 joins the chosen conditions with `-`. Whitespace and `_` inside a condition also become `-`,
 because acol rejects a filter label that holds either.
 
-A cap on the log likelihood ratio, `log_correct_density - log_incorrect_density`, raises
-`log_incorrect_density` of a row above it. Far outside the data that the two densities were
-fitted on, both are tiny and their ratio grows without bound, so one such row decides its
-feature whatever the unknown weight is.
+A cap on the log evidence ratio replaces the value of a row above it. It was made for the
+likelihood ratio, which grows without bound far outside the data it was fitted on. An evidence
+ratio should not need it.
 
 The export of the whole scope can take tens of GB, so it is read and written as a stream.
 Its species are the names that the database stores, which `export-scores` holds to be those
@@ -40,8 +40,7 @@ SCORES_TO_MS_DATA = {
     "run_id": "run",
     "feature_id": "feature",
     "inchikey_2d": "molecule",
-    "log_correct_density": "log_correct_density",
-    "log_incorrect_density": "log_incorrect_density",
+    "log_evidence_ratio": "log_evidence_ratio",
 }
 
 CONDITIONS = ["ionization_mode", "instrument_type", "extraction_method"]
@@ -52,11 +51,6 @@ MS_DATA_HEADER = [
     for name in SCORES_TO_MS_DATA.values()
     for column in ([name, "filter"] if name == "run" else [name])
 ]
-
-DENSITY_COLUMNS = [
-    name for name in SCORES_TO_MS_DATA.values() if name.startswith("log_")
-]
-
 
 # The size of one read while the rows are put in order.
 COPY_BYTES = 1 << 20
@@ -94,12 +88,12 @@ def _check_complete(
         )
 
 
-def _apply_model_advice(sources: settings.Sources, table: Path, model: dict) -> str:
+def _apply_model_advice(sources: settings.Sources, table: Path, model_id: int) -> str:
     command = shlex.join(
         feature_probabilities.annotate_command(sources, table.resolve())
     )
     return (
-        f"have no log density under the calibration model {model['artifact_path']}.\n"
+        f"have no log evidence ratio under calibration model {model_id}.\n"
         "If `annotate` has not applied that model to these runs yet, apply it yourself. "
         "It reuses every SIRIUS run, but it starts SIRIUS, so preparation does not do it "
         "when no file needs annotating:\n"
@@ -158,35 +152,32 @@ def _write_rows(
     species: pl.DataFrame,
     filter_by: list[str],
     max_log_ratio: float | None,
-) -> dict:
+) -> int:
     """Export the scores of the files of `table` into `work` and write them to `out`.
 
-    Gives the calibration model of the export.
+    Gives the id of the calibration model of the export.
     """
     scores = work / "scores.csv"
     report = feature_probabilities.export_scores(sources, table, scores)
-    model = {
-        "id": report["kde_model_id"],
-        "artifact_path": report["kde_model_artifact_path"],
-    }
+    model_id = report["calibration_model_id"]
     rows = (
         pl.scan_csv(scores, infer_schema=False)
         .select([*SCORES_TO_MS_DATA, *CONDITIONS])
         .rename(SCORES_TO_MS_DATA)
     )
 
-    log_correct = pl.col("log_correct_density").cast(pl.Float64, strict=False)
-    log_incorrect = pl.col("log_incorrect_density").cast(pl.Float64, strict=False)
+    log_ratio = pl.col("log_evidence_ratio").cast(pl.Float64, strict=False)
+    # `acol` refuses a value that is not finite, so the cap must not hide one.
     above = (
         pl.lit(False)
         if max_log_ratio is None
-        else (log_correct - log_incorrect) > max_log_ratio
+        else log_ratio.is_finite() & (log_ratio > max_log_ratio)
     )
     per_name = (
         rows.group_by("species", maintain_order=True)
         .agg(
             total=pl.len(),
-            without_density=_empty(DENSITY_COLUMNS).sum(),
+            without_ratio=_empty(["log_evidence_ratio"]).sum(),
             without_condition=_empty(filter_by).sum(),
             capped=above.sum(),
         )
@@ -195,10 +186,10 @@ def _write_rows(
     total = per_name["total"].sum()
     _check_complete(
         rows,
-        DENSITY_COLUMNS,
-        per_name["without_density"].sum(),
+        ["log_evidence_ratio"],
+        per_name["without_ratio"].sum(),
         total,
-        _apply_model_advice(sources, table, model),
+        _apply_model_advice(sources, table, model_id),
     )
     _check_complete(
         rows,
@@ -214,9 +205,9 @@ def _write_rows(
     if max_log_ratio is not None:
         # A row above the cap takes a new text; every other row keeps its own.
         rows = rows.with_columns(
-            log_incorrect_density=pl.when(above)
-            .then((log_correct - max_log_ratio).cast(pl.String))
-            .otherwise(pl.col("log_incorrect_density"))
+            log_evidence_ratio=pl.when(above)
+            .then(pl.lit(str(max_log_ratio)))
+            .otherwise(pl.col("log_evidence_ratio"))
         )
     unordered = work / "unordered.tsv"
     (
@@ -237,9 +228,11 @@ def _write_rows(
 
     if max_log_ratio is not None:
         capped = per_name["capped"].sum()
-        print(f"capped {capped} of {total} rows at a log ratio of {max_log_ratio}")
+        print(
+            f"capped {capped} of {total} rows at a log evidence ratio of {max_log_ratio}"
+        )
     print(f"Wrote {total} rows of mass-spec data")
-    return model
+    return model_id
 
 
 def write(
@@ -249,9 +242,9 @@ def write(
     species: pl.DataFrame,
     filter_by: list[str],
     max_log_ratio: float | None,
-) -> dict:
+) -> int:
     """Write the mass-spec file of the files that `table` names into `directory`, and give
-    the calibration model of its densities. `species` is the whole species table.
+    the id of the calibration model of its values. `species` is the whole species table.
 
     The file appears under its name only when it is complete, and the export that it is
     built from is removed.
@@ -265,13 +258,13 @@ def write(
     print("Exporting the scores", flush=True)
     try:
         with tempfile.TemporaryDirectory(prefix=".export-", dir=directory) as work:
-            model = _write_rows(
+            model_id = _write_rows(
                 partial, Path(work), sources, table, species, filter_by, max_log_ratio
             )
         partial.replace(out)
     finally:
         partial.unlink(missing_ok=True)
-    return model
+    return model_id
 
 
 def remove_left_overs(directory: Path) -> None:

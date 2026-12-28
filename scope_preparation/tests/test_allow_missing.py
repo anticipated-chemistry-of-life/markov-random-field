@@ -21,7 +21,7 @@ def _unannotated(workspace, files=FILES, failing=()):
     workspace.annotated(files)
     workspace.database.write_text("")
     for _, run in files.values():
-        workspace.run(run, [("F1", "AAAAAAAAAAAAAA", "pos", "Orbitrap", "ea", "-1.5", "-2.5")])
+        workspace.run(run, [("F1", "AAAAAAAAAAAAAA", "pos", "Orbitrap", "ea", "1.5")])
     (workspace.features / "failing").write_text("\n".join(failing))
 
 
@@ -115,7 +115,7 @@ def test_allow_missing_annotates_the_files_that_were_never_tried(workspace):
 def test_a_missing_file_is_left_out_only_with_permission(workspace):
     workspace.annotated(FILES)
     for run in ("R1", "R2"):
-        workspace.run(run, [("F1", "A", "pos", "Orbitrap", "ea", "-1.5", "-2.5")])
+        workspace.run(run, [("F1", "A", "pos", "Orbitrap", "ea", "1.5")])
     (workspace.metadata.parent / "b.mzML").unlink()
 
     result = _start(workspace)
@@ -172,7 +172,7 @@ def test_a_rerun_takes_a_database_annotated_elsewhere(workspace, tmp_path):
 def test_a_rerun_takes_another_feature_probabilities_directory(workspace, tmp_path):
     workspace.annotated(FILES)
     for run in ("R1", "R2"):
-        workspace.run(run, [("F1", "A", "pos", "Orbitrap", "ea", "-1.5", "-2.5")])
+        workspace.run(run, [("F1", "A", "pos", "Orbitrap", "ea", "1.5")])
     assert _start(workspace, "--plan").exit_code == 0
     moved = tmp_path / "moved"
     shutil.copytree(workspace.features, moved)

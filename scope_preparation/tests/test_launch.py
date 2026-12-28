@@ -205,9 +205,9 @@ def test_a_mass_spec_inference_is_launched_with_the_release_of_both_sources(laun
     assert options["--lotus"] == str(launch.inference / "lotus.tsv")
     assert options["--ms_data"] == str(launch.inference / "ms_data.tsv")
     assert options["--ms_outside_rate"] == "0.1"
-    assert options["--ms_unknown_rate"] == "1.4"
+    assert options["--ms_unknown_rate"] == "1.0"
     record = json.loads((launch.launches / "pilot" / "launch.json").read_text())
-    assert (record["preset"], record["tau"], record["rho"]) == ("release-lm", 0.1, 1.4)
+    assert (record["preset"], record["tau"], record["rho"]) == ("release-lm", 0.1, 1.0)
 
 
 def test_rho_is_set_per_launch_and_recorded(launch):

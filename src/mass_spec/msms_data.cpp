@@ -76,14 +76,14 @@ void TMSMSData::_load_runs() {
 	         " (argument 'ms_unknown_rate'). The outside rate tau is ",
 	         ProgramOptions::MS_OUTSIDE_RATE, " (argument 'ms_outside_rate').");
 	log.list("A feature's unknown weight is rho times its number of proposed structures, plus tau "
-	         "times the likelihood ratios of its outside structures.");
+	         "times the evidence ratios of its outside structures.");
 	log.list("The loaded features have ", report.outside_structures,
-	         " outside structures. Their likelihood ratios enter the unknown weights, scaled by "
+	         " outside structures. Their evidence ratios enter the unknown weights, scaled by "
 	         "tau.");
 	log.list("Skipped ", report.skipped_species, " distinct species that are not species leaves.");
 	log.list("Skipped ", report.skipped_molecules,
 	         " distinct molecules that are not molecule leaves. In a loaded feature, such a "
-	         "structure counts toward the number of proposed structures. Its likelihood ratio "
+	         "structure counts toward the number of proposed structures. Its evidence ratio "
 	         "enters the unknown weight, scaled by tau.");
 	log.list("Did not load ", report.features_not_loaded, " features that have no candidate left.");
 	log.list("Clamped ", report.clamped_candidates, " candidates and the unknown molecule of ",

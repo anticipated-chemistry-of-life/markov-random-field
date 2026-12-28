@@ -18,40 +18,36 @@ constexpr uint32_t QUERCETIN   = 1;
 constexpr uint32_t RUTIN       = 2;
 constexpr uint32_t THEOBROMINE = 3;
 
-constexpr std::string_view HEADER = "species\textract\trun\tfilter\tfeature\tmolecule\tlog_correct_"
-                                    "density\tlog_incorrect_density\n";
+constexpr std::string_view HEADER =
+    "species\textract\trun\tfilter\tfeature\tmolecule\tlog_evidence_ratio\n";
 
-/// The extract and the filter of every row that `row` and `density_row` write.
+/// The extract and the filter of every row that `row` and `ratio_row` write.
 const std::string EXTRACT = "e1";
 const std::string FILTER  = "positive";
 
 /// One row of the mass-spec file with every column given as text.
 std::string full_row(const std::string &species, const std::string &extract, const std::string &run,
                      const std::string &filter, const std::string &feature,
-                     const std::string &molecule, const std::string &log_correct = "-1",
-                     const std::string &log_incorrect = "-2") {
+                     const std::string &molecule, const std::string &log_ratio = "1") {
 	return species + "\t" + extract + "\t" + run + "\t" + filter + "\t" + feature + "\t" +
-	       molecule + "\t" + log_correct + "\t" + log_incorrect + "\n";
+	       molecule + "\t" + log_ratio + "\n";
 }
 
-/// One row of the mass-spec file, from its two log densities as text.
-std::string density_row(const std::string &species, const std::string &run,
-                        const std::string &feature, const std::string &molecule,
-                        const std::string &log_correct, const std::string &log_incorrect) {
-	return full_row(species, EXTRACT, run, FILTER, feature, molecule, log_correct, log_incorrect);
+/// One row of the mass-spec file, from its log evidence ratio as text.
+std::string ratio_row(const std::string &species, const std::string &run,
+                      const std::string &feature, const std::string &molecule,
+                      const std::string &log_ratio) {
+	return full_row(species, EXTRACT, run, FILTER, feature, molecule, log_ratio);
 }
 
-/// One row whose likelihood ratio is e^`log_ratio`. Both densities are written, at an offset that
-/// keeps either from being 0, so that a loader reading only one of them would get it wrong.
+/// One row whose evidence ratio is e^`log_ratio`.
 std::string row(const std::string &species, const std::string &run, const std::string &feature,
                 const std::string &molecule, double log_ratio = 0.0) {
-	constexpr double LOG_INCORRECT = -2.5;
-	return density_row(species, run, feature, molecule, std::to_string(LOG_INCORRECT + log_ratio),
-	                   std::to_string(LOG_INCORRECT));
+	return ratio_row(species, run, feature, molecule, std::to_string(log_ratio));
 }
 
 /// Loads `rows` under the standard header, with the leaves above. The default unknown rate puts
-/// the unknown weight of a feature of up to nine rows below 1, so a row of likelihood ratio 1
+/// the unknown weight of a feature of up to nine rows below 1, so a row of evidence ratio 1
 /// takes bin 0. The default outside rate of 0 is ADR-0018: outside structures only count toward
 /// n_f.
 mass_spec_file::TLoaded load(const std::string &rows, double unknown_rate = 0.1,
@@ -97,12 +93,11 @@ bool mentions(const std::string &message, const std::string &part) {
 
 } // namespace
 
-TEST(TMassSpecFile_Tests, a_likelihood_ratio_above_1_needs_no_special_case) {
-	// ln LR: caffeine 2 (-1 - -3), quercetin 1 (-4.5 - -5.5). n_f = 2 and rho = 1 make the unknown
-	// weight 2, ln 2 = 0.693. Bins against the largest weight, caffeine: 0, 16 and
-	// round(16 * (2 - 0.693)) = 21.
-	const auto loaded = load(density_row("Ilex", "r1", "f1", "caffeine", "-1", "-3") +
-	                             density_row("Ilex", "r1", "f1", "quercetin", "-4.5", "-5.5"),
+TEST(TMassSpecFile_Tests, an_evidence_ratio_above_1_needs_no_special_case) {
+	// ln r: caffeine 2, quercetin 1. n_f = 2 and rho = 1 make the unknown weight 2, ln 2 = 0.693.
+	// Bins against the largest weight, caffeine: 0, 16 and round(16 * (2 - 0.693)) = 21.
+	const auto loaded = load(ratio_row("Ilex", "r1", "f1", "caffeine", "2") +
+	                             ratio_row("Ilex", "r1", "f1", "quercetin", "1"),
 	                         1.0);
 
 	ASSERT_EQ(loaded.runs_per_species.size(), SPECIES.size());
@@ -172,6 +167,22 @@ TEST(TMassSpecFile_Tests, the_unknown_weight_adds_the_outside_rate_times_every_o
 	EXPECT_EQ(candidates(run, 0), (std::map<uint32_t, uint32_t>{{CAFFEINE, 29}}));
 }
 
+TEST(TMassSpecFile_Tests, rho_and_tau_of_1_give_back_the_fitted_scores_of_the_calibration) {
+	// The calibration scored caffeine 2, quercetin -1, the outside structure aspirin 0.5 and the
+	// unknown molecule 0. With ln 3 = 1.0986123 for the three rows, ln r is the score plus ln 3.
+	// Relative to e^2, the unknown molecule holds e^0 + e^0.5 = 2.648721, whose log is 0.974077.
+	// So the bins are 0 for caffeine, 16 * 3 = 48 for quercetin and round(16 * 1.025923) = 16 for
+	// the unknown molecule: n_f left no trace.
+	const auto loaded = load(ratio_row("Ilex", "r1", "f1", "caffeine", "3.0986123") +
+	                             ratio_row("Ilex", "r1", "f1", "quercetin", "0.0986123") +
+	                             ratio_row("Ilex", "r1", "f1", "aspirin", "1.5986123"),
+	                         1.0, 1.0);
+
+	const auto &run = loaded.runs_per_species.at(0)[0];
+	EXPECT_EQ(candidates(run, 0), (std::map<uint32_t, uint32_t>{{CAFFEINE, 0}, {QUERCETIN, 48}}));
+	EXPECT_EQ(unknown_bin(run, 0), 16);
+}
+
 TEST(TMassSpecFile_Tests,
      an_outside_rate_of_zero_gives_the_bins_of_a_file_with_no_outside_structures) {
 	// rho = 1 and n_f = 3 in both files, so the unknown weight is 3 and caffeine sits
@@ -234,7 +245,7 @@ TEST(TMassSpecFile_Tests, the_report_counts_the_outside_structures_of_loaded_fea
 
 TEST(TMassSpecFile_Tests, a_weight_below_the_floor_takes_bin_255_and_counts_as_clamped) {
 	// rho n_f = 1 for four rows, so the unknown weight ties the best candidate at ln 0. The floor
-	// is 255/16 = 15.94 nats below it: ln LR -20 and -30 are far below, -15.9 (bin 254) just above.
+	// is 255/16 = 15.94 nats below it: ln r -20 and -30 are far below, -15.9 (bin 254) just above.
 	const auto loaded = load(
 	    row("Ilex", "r1", "f1", "caffeine") + row("Ilex", "r1", "f1", "quercetin", -20.0) +
 	        row("Ilex", "r1", "f1", "rutin", -15.9) + row("Ilex", "r1", "f1", "theobromine", -30.0),
@@ -263,19 +274,13 @@ TEST(TMassSpecFile_Tests, an_unknown_weight_below_the_floor_takes_bin_255_and_co
 }
 
 TEST(TMassSpecFile_Tests, a_gap_between_two_weights_as_wide_as_a_double_allows_still_clamps) {
-	// ln LR of caffeine is 1e308 and of quercetin -1e308. Each is finite, their gap is 2e308.
-	const auto loaded = load(density_row("Ilex", "r1", "f1", "caffeine", "5e307", "-5e307") +
-	                         density_row("Ilex", "r1", "f1", "quercetin", "-5e307", "5e307"));
+	// ln r of caffeine is 1e308 and of quercetin -1e308. Each is finite, their gap is 2e308.
+	const auto loaded = load(ratio_row("Ilex", "r1", "f1", "caffeine", "1e308") +
+	                         ratio_row("Ilex", "r1", "f1", "quercetin", "-1e308"));
 
 	const auto &run = loaded.runs_per_species.at(0)[0];
 	EXPECT_EQ(candidates(run, 0), (std::map<uint32_t, uint32_t>{{CAFFEINE, 0}, {QUERCETIN, 255}}));
 	EXPECT_EQ(unknown_bin(run, 0), 255);
-}
-
-TEST(TMassSpecFile_Tests, two_finite_log_densities_whose_difference_is_not_finite_are_an_error) {
-	expect_user_error(
-	    [&] { (void)load(density_row("Ilex", "r1", "f1", "caffeine", "1e308", "-1e308")); },
-	    "ln LR of 2e308");
 }
 
 TEST(TMassSpecFile_Tests, skipped_species_and_molecules_count_once_however_many_rows_name_them) {
@@ -313,7 +318,7 @@ TEST(TMassSpecFile_Tests,
 	// another extract.
 	const auto loaded =
 	    load(row("Ilex", "r1", "f1", "caffeine") +
-		     full_row("Quercus", "e9", "r1", FILTER, "f1", "rutin", "-2.5", "-2.5") +
+		     full_row("Quercus", "e9", "r1", FILTER, "f1", "rutin") +
 		     row("Ilex", "r2", "f1", "theobromine") + row("Ilex", "r1", "f1", "quercetin") +
 		     row("Ilex", "r2", "f1", "caffeine"));
 
@@ -453,23 +458,24 @@ TEST(TMassSpecFile_Tests, a_molecule_leaf_named_like_the_unknown_molecule_is_an_
 	    "a molecule leaf named like the unknown molecule");
 }
 
-TEST(TMassSpecFile_Tests, a_header_other_than_the_eight_columns_in_order_is_an_error) {
-	const std::string body = full_row("Ilex", EXTRACT, "r1", FILTER, "f1", "caffeine");
-	for (const std::string header :
-	     {// the old six-column contract
-	      "species\textract\tfeature\tmolecule\tlog_correct_density\tlog_incorrect_density\n",
-	      "species\textract\tfeature\tmolecule\tcalibration_score\n",
-	      "species\textract\tfilter\trun\tfeature\tmolecule\tlog_correct_density\tlog_incorrect_"
-	      "density\n",
-	      "species\textract\trun\tfeature\tmolecule\tlog_correct_density\tlog_incorrect_density\n",
-	      "species\textract\trun\tfilter\tfeature\tmolecule\tlog_correct_density\tlog_incorrect_"
-	      "density\tx\n"}) {
+TEST(TMassSpecFile_Tests, a_header_other_than_the_seven_columns_in_order_is_an_error) {
+	const std::string start = "species\textract\trun\tfilter\tfeature\tmolecule\t";
+	const std::string cells = "Ilex\te1\tr1\tpositive\tf1\tcaffeine\t";
+	for (const auto &[header, body] : std::vector<std::pair<std::string, std::string>>{
+	         // the former format, whose two densities gave a likelihood ratio
+	         {start + "log_correct_density\tlog_incorrect_density\n", cells + "-1\t-2\n"},
+	         {start + "log_likelihood_ratio\n", cells + "1\n"},
+	         {start + "log_evidence_ratio\tx\n", cells + "1\t1\n"},
+	         {"species\textract\tfilter\trun\tfeature\tmolecule\tlog_evidence_ratio\n",
+			  "Ilex\te1\tpositive\tr1\tf1\tcaffeine\t1\n"},
+	         {"species\textract\trun\tfeature\tmolecule\tlog_evidence_ratio\n",
+			  "Ilex\te1\tr1\tf1\tcaffeine\t1\n"}}) {
 		const TTempFile file("ms.tsv", header + body);
 		const auto message = expect_user_error(
 		    [&] { (void)mass_spec_file::load(file.path(), SPECIES, MOLECULES, 0.1, 0.0); },
 		    "header " + header);
-		EXPECT_TRUE(mentions(message, "species extract run filter feature molecule "
-		                              "log_correct_density log_incorrect_density"))
+		EXPECT_TRUE(
+		    mentions(message, "'species extract run filter feature molecule log_evidence_ratio'"))
 		    << message;
 	}
 }
@@ -484,26 +490,22 @@ TEST(TMassSpecFile_Tests, a_duplicate_row_is_an_error_even_where_it_would_be_ski
 	}
 }
 
-TEST(TMassSpecFile_Tests, a_log_density_that_is_not_a_finite_number_is_an_error) {
-	for (const std::string value : {"nan", "inf", "-inf", "abc", "1x", ""}) {
-		expect_user_error(
+TEST(TMassSpecFile_Tests, a_log_evidence_ratio_that_is_not_a_finite_number_is_an_error) {
+	for (const std::string value : {"nan", "inf", "-inf", "1e999", "abc", "1x", ""}) {
+		const auto message = expect_user_error(
 		    [&] {
 			    (void)load(row("Ilex", "r1", "f1", "caffeine") +
-				           density_row("Ilex", "r1", "f1", "rutin", value, "-1"));
+				           ratio_row("Ilex", "r1", "f1", "rutin", value));
 		    },
-		    "log_correct_density '" + value + "'");
-		expect_user_error(
-		    [&] {
-			    (void)load(row("Ilex", "r1", "f1", "caffeine") +
-				           density_row("Ilex", "r1", "f1", "rutin", "-1", value));
-		    },
-		    "log_incorrect_density '" + value + "'");
+		    "log_evidence_ratio '" + value + "'");
+		EXPECT_TRUE(mentions(message, "Line 3")) << message;
+		EXPECT_TRUE(mentions(message, "log_evidence_ratio '" + value + "'")) << message;
 	}
 }
 
-TEST(TMassSpecFile_Tests, a_log_density_on_a_skipped_row_must_still_be_a_finite_number) {
-	for (const std::string &bad : {density_row("Ilex", "r1", "f1", "aspirin", "nan", "-1"),
-	                               density_row("Pinus", "r1", "f1", "caffeine", "-1", "inf")}) {
+TEST(TMassSpecFile_Tests, a_log_evidence_ratio_on_a_skipped_row_must_still_be_a_finite_number) {
+	for (const std::string &bad : {ratio_row("Ilex", "r1", "f1", "aspirin", "nan"),
+	                               ratio_row("Pinus", "r1", "f1", "caffeine", "inf")}) {
 		expect_user_error([&] { (void)load(row("Ilex", "r1", "f1", "caffeine") + bad); },
 		                  "row " + bad);
 	}

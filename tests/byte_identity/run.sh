@@ -25,6 +25,9 @@
 # The chain pins both node states and starts the field from the simulated one. It updates the
 # field, the filter probabilities, the contamination probability and the mass-spec assignments.
 #
+# Each binary reads the fixture of its own commit. A change of an input format changes the fixture
+# with the loader, and the check then compares the same data in two formats.
+#
 # The base commit is checked out as a detached worktree under build/byte-identity/base and kept
 # there, so a rerun rebuilds only what changed.
 #
@@ -90,10 +93,11 @@ FIXTURE=(species.txt molecules.txt species_papers.txt molecules_papers.txt
          simulated_Y.txt simulated_Z_species.txt simulated_Z_molecules.txt)
 
 run_chain() {
-    local binary="$1" side="$2"
+    local tree="$1" side="$2"
+    local binary="$tree/build/$PRESET/acol"
     rm -rf "$RUNDIR"
     mkdir -p "$RUNDIR/out"
-    cp "${FIXTURE[@]/#/$SCRIPT_DIR/}" "$RUNDIR/"
+    cp "${FIXTURE[@]/#/$tree/tests/byte_identity/}" "$RUNDIR/"
     echo "==> $side: infer"
     (cd "$RUNDIR" && "$binary" infer \
         --out ./out/acol \
@@ -117,8 +121,8 @@ run_chain() {
     mv "$RUNDIR/out" "$WORKDIR/out-$side"
 }
 
-run_chain "$BASE_TREE/build/$PRESET/acol" base
-run_chain "$ROOT/build/$PRESET/acol" this
+run_chain "$BASE_TREE" base
+run_chain "$ROOT" this
 rm -rf "$RUNDIR"
 
 # ---------------------------------------------------------------------------

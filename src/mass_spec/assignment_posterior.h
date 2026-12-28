@@ -9,7 +9,7 @@
 // A feature's slots are its candidates, in the order the run lists them (ascending molecule leaf),
 // followed by one slot for the unknown molecule. The writer divides the unknown molecule's
 // fraction P(U) with the exact weights the loader kept (ADR-0020): each outside structure j gets
-// P(U) tau LR_j / W_U, and the row `<unlisted>` gets P(U) rho n_f / W_U. Every row is written,
+// P(U) tau r_j / W_U, and the row `<unlisted>` gets P(U) rho n_f / W_U. Every row is written,
 // including the ones that were never counted, so a file holds a row for each explanation a
 // feature could take and its fractions sum to 1. The chain counts nothing more than the slots:
 // the split costs no state.

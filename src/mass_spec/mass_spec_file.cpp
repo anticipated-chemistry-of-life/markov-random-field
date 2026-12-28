@@ -19,25 +19,10 @@ namespace mass_spec_file {
 namespace {
 
 /// The columns of the file, in header order.
-enum Column : size_t {
-	SPECIES,
-	EXTRACT,
-	RUN,
-	FILTER,
-	FEATURE,
-	MOLECULE,
-	LOG_CORRECT_DENSITY,
-	LOG_INCORRECT_DENSITY
-};
+enum Column : size_t { SPECIES, EXTRACT, RUN, FILTER, FEATURE, MOLECULE, LOG_EVIDENCE_RATIO };
 
-const std::vector<std::string> HEADER = {"species",
-                                         "extract",
-                                         "run",
-                                         "filter",
-                                         "feature",
-                                         "molecule",
-                                         "log_correct_density",
-                                         "log_incorrect_density"};
+const std::vector<std::string> HEADER = {
+    "species", "extract", "run", "filter", "feature", "molecule", "log_evidence_ratio"};
 
 /// A filter label is not empty, and holds neither whitespace nor `_`. A molecule leaf may hold `_`,
 /// so `_` cannot separate a filter from a molecule leaf in a trace name.
@@ -55,19 +40,18 @@ void check_filter_label(std::string_view label, std::string_view species, std::s
 	}
 }
 
-/// A log density is any finite number: the densities are on the log scale, so there is no sign
+/// A log evidence ratio is any finite number: the ratio is on the log scale, so there is no sign
 /// to enforce. A missing value, which the export writes for a structure its model never
 /// calibrated, fails the same way.
-[[nodiscard]] double parse_log_density(std::string_view text, std::string_view column,
-                                       const std::string &filename, size_t line) {
+[[nodiscard]] double parse_log_evidence_ratio(std::string_view text, const std::string &filename,
+                                              size_t line) {
 	double value         = 0.0;
 	const auto end       = text.data() + text.size();
 	const auto [ptr, ec] = fast_float::from_chars(text.data(), end, value);
 	if (ec != std::errc{} || ptr != end || !std::isfinite(value)) {
 		throw coretools::TUserError("Line ", line, " of the mass-spec file '", filename,
-		                            "' has the ", column, " '", text,
-		                            "'. A log density must be a "
-		                            "finite number.");
+		                            "' has the ", HEADER[LOG_EVIDENCE_RATIO], " '", text,
+		                            "'. A log evidence ratio must be a finite number.");
 	}
 	return value;
 }
@@ -76,9 +60,9 @@ void check_filter_label(std::string_view label, std::string_view species, std::s
 struct TFeatureRows {
 	/// Every row of the feature, molecule leaf or not. The unknown weight scales with it.
 	size_t number_of_rows = 0;
-	/// (molecule leaf, log likelihood ratio) of every kept candidate.
+	/// (molecule leaf, log evidence ratio) of every kept candidate.
 	std::vector<std::pair<uint32_t, double>> candidates;
-	/// The log likelihood ratio of every outside structure of the feature.
+	/// The log evidence ratio of every outside structure of the feature.
 	std::vector<double> outside_log_ratios;
 	/// The molecule name of each entry of `outside_log_ratios`.
 	std::vector<std::string> outside_molecules;
@@ -175,7 +159,7 @@ struct TBin {
 			continue;
 		}
 		labels.feature_ids.push_back(rows.feature_ids[f]);
-		// The unknown weight is rho n_f + tau sum LR_outside. n_f counts every row of the
+		// The unknown weight is rho n_f + tau sum r_outside. n_f counts every row of the
 		// feature. The sum runs in log space, so a large ratio cannot overflow. A tau of 0 has
 		// the log -inf, and log_add_exp(x, -inf) is exactly x.
 		TFeatureOutside outside;
@@ -267,17 +251,10 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 		const std::string_view filter       = file.get(FILTER);
 		const std::string_view feature_id   = file.get(FEATURE);
 		const std::string_view molecule     = file.get(MOLECULE);
-		const double log_correct   = parse_log_density(file.get(LOG_CORRECT_DENSITY),
-		                                               HEADER[LOG_CORRECT_DENSITY], filename, line);
-		const double log_incorrect = parse_log_density(
-		    file.get(LOG_INCORRECT_DENSITY), HEADER[LOG_INCORRECT_DENSITY], filename, line);
-		// two finite densities can still differ by more than a double holds
-		const double log_ratio = log_correct - log_incorrect;
-		if (!std::isfinite(log_ratio)) {
-			throw coretools::TUserError("Line ", line, " of the mass-spec file '", filename,
-			                            "' has a likelihood ratio that is not a finite "
-			                            "number on the log scale.");
-		}
+		// The reader strips the trailing tab of a row without a value, so the cell is not there.
+		const std::string_view ratio_text =
+		    file.numCols() > LOG_EVIDENCE_RATIO ? file.get(LOG_EVIDENCE_RATIO) : "";
+		const double log_ratio = parse_log_evidence_ratio(ratio_text, filename, line);
 		check_filter_label(filter, species_name, run_id, filename, line);
 
 		std::string run_key(species_name);
@@ -330,7 +307,7 @@ TLoaded load(const std::string &filename, const std::vector<std::string> &specie
 		auto &feature = run.features[feature_it->second];
 
 		// Every proposed structure counts toward n_f. An outside structure is no candidate, but
-		// its likelihood ratio enters the unknown weight.
+		// its evidence ratio enters the unknown weight.
 		++feature.number_of_rows;
 		const auto molecule_it = molecule_index.find(std::string(molecule));
 		if (molecule_it == molecule_index.end()) {

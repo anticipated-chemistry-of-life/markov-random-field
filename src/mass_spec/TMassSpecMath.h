@@ -11,7 +11,7 @@
 //     P(not detected | y = 1) = 1 - f  P(not detected | y = 0) = 1 - c
 //
 // which is the detection term, `detection_term`. Every run also carries a feature term. It is
-// the binned weight of the molecule each feature is assigned to, a likelihood ratio or the unknown
+// the binned weight of the molecule each feature is assigned to, an evidence ratio or the unknown
 // weight, relative to the feature's largest weight (ADR-0018). It does not read the field.
 //
 // Conditional on the assignments, the source is therefore per-cell shaped. A cell's factor is the

@@ -204,17 +204,21 @@ _Avoid_: hit, annotation, match
 A proposed structure that is not a molecule leaf. It has no cell in the field, so it can only be part of the unknown molecule.
 _Avoid_: off-tree row, non-leaf row, external candidate
 
+**Evidence ratio**:
+How strongly the evidence favours one proposed structure over the unknown molecule: the odds between the two, times the number of proposed structures of the feature. feature-probabilities fits it from all the scores of the feature, and the mass-spec file carries its log. It is all the model reads of the scores: within one feature, a candidate's weight is its prior times its evidence ratio, and an outside structure's weight is the outside rate times its evidence ratio. Not a probability, and not bounded by 1. Written `r`.
+_Avoid_: likelihood ratio (a different value, which needs another unknown rate), calibration score, relative calibration score, PHRED score
+
 **Correct density**:
-A proposed structure's density under the distribution of (CSI:FingerID score, ion mass) among correct identifications. Its absolute scale carries nothing; only its ratio to the incorrect density does.
+A proposed structure's density under the distribution of scores among correct identifications. Only the simulator of the model validation has it. Its absolute scale carries nothing; only its ratio to the incorrect density does.
 _Avoid_: calibration score (former name), probability, confidence
 
 **Incorrect density**:
-A proposed structure's density under the distribution of (CSI:FingerID score, ion mass) among incorrect identifications.
+A proposed structure's density under the distribution of scores among incorrect identifications. Only the simulator of the model validation has it.
 _Avoid_: null density, background density, decoy density
 
 **Likelihood ratio**:
-A proposed structure's correct density divided by its incorrect density. It is all the model reads of a score: within one feature, a candidate's weight is its prior times its likelihood ratio, and an outside structure's weight is the outside rate times its likelihood ratio. Not a probability, and not bounded by 1.
-_Avoid_: calibration score, relative calibration score, PHRED score
+A proposed structure's correct density divided by its incorrect density. The former input of the model (ADR-0018). The simulator of the model validation still writes its log in the evidence ratio's place. Unlike an evidence ratio, it holds no odds of the unknown molecule.
+_Avoid_: evidence ratio
 
 **Unknown molecule**:
 The explanation of a feature by no candidate: a molecule outside the molecule tree, or no molecule at all. Any number of features may be assigned to it at once.
@@ -245,13 +249,13 @@ One feature's factor: the weight of the explanation it is assigned to, relative 
 _Avoid_: score term, calibration term, annotation score
 
 **Unknown weight**:
-The weight of the unknown molecule in one feature, on the same scale as the candidates' likelihood ratios: the unknown rate times the number of proposed structures of that feature, plus the outside rate times the sum of its outside structures' likelihood ratios. The first part grows with the number of proposed structures because each one's share of the prior shrinks as more are proposed.
+The weight of the unknown molecule in one feature, on the same scale as the candidates' evidence ratios: the unknown rate times the number of proposed structures of that feature, plus the outside rate times the sum of its outside structures' evidence ratios. The number of proposed structures is also a factor of every evidence ratio, so it cancels within the feature.
 _Avoid_: unknown fraction (former name), unknown probability, unknown prior
 
 **Unknown rate**:
-The weight, per proposed structure, of an explanation that is not among the proposed structures: a structure that was not listed, or no molecule at all. The same for every feature. Written `ρ`.
+The weight, per proposed structure, of an explanation that is not among the proposed structures: a structure that was not listed, or no molecule at all. The same for every feature. With evidence ratios it is a correction to the odds of the unknown molecule, and 1 means "as in the ground truth". Written `ρ`.
 _Avoid_: unknown fraction, unknown probability, unknown prior
 
 **Outside rate**:
-What an outside structure's likelihood ratio is multiplied by to give its weight in its feature. It stands where a candidate's prior stands, for a molecule that has no field cell. The same for every feature. Written `τ`.
+What an outside structure's evidence ratio is multiplied by to give its weight in its feature. It stands where a candidate's prior stands, for a molecule that has no field cell. The same for every feature. Written `τ`.
 _Avoid_: outside probability, outside prior, off-tree rate

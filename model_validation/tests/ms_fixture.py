@@ -163,7 +163,7 @@ def write_scenario(
     )
 
     data_rows = [
-        (species, EXTRACT, RUN, FILTER, feature, molecule, 0.0, 0.0)
+        (species, EXTRACT, RUN, FILTER, feature, molecule, 0.0)
         for species, feature, candidates, _ in FEATURES
         for molecule in candidates
     ]
@@ -178,8 +178,7 @@ def write_scenario(
                 "filter",
                 "feature",
                 "molecule",
-                "log_correct_density",
-                "log_incorrect_density",
+                "log_evidence_ratio",
             ],
         ),
     )

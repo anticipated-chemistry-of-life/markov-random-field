@@ -158,7 +158,7 @@ def _write_mass_spec(
             "every file of the scope is left out; pass --lotus-only to prepare without "
             "mass-spec data"
         )
-    model = mass_spec.write(
+    model_id = mass_spec.write(
         batch.directory,
         batch.sources,
         table,
@@ -169,7 +169,7 @@ def _write_mass_spec(
     if left_out:
         print(f"Left out {len(left_out)} files; they are in {settings.SETTINGS}")
     return {
-        "calibration_model": model,
+        "calibration_model_id": model_id,
         "allow_missing": allow_missing,
         "left_out": [
             {"filename": name, "reason": reason} for name, reason in left_out.items()

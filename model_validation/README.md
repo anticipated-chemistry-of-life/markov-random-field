@@ -158,12 +158,17 @@ so a recovery failure points at the code and not at misspecification.
   These are the defaults of `MassSpecOptions` (`ScenarioConfig.ms_options`):
   `max_candidates`, `correct_shape`, `incorrect_shape`, `log_incorrect_density`.
   A non-flat incorrect density is [below](#incorrect-density-scenarios).
+- **Written value.** The column `log_evidence_ratio` holds the log correct density minus the
+  log incorrect density, the log likelihood ratio (LR below). It takes the place of the
+  evidence ratio in the model's weights, but it holds no odds of the unknown molecule. The ρ
+  of a scenario is therefore not 1, the value for real data
+  ([ADR-0022](../docs/adr/0022-mass-spec-candidates-enter-by-evidence-ratio.md)).
 
 Truth files, all under the `simulated_` prefix that picks the stattools reader:
 
 | File | Holds |
 | --- | --- |
-| `simulated_ms_data.tsv` | The data, in the loader's eight columns: `species extract run filter feature molecule log_correct_density log_incorrect_density`. A run is keyed by (species, run). The only mass-spec file an inference run reads. |
+| `simulated_ms_data.tsv` | The data, in the loader's seven columns: `species extract run filter feature molecule log_evidence_ratio`. A run is keyed by (species, run). The only mass-spec file an inference run reads. |
 | `simulated_ms_assignment.tsv` | The true assignment, in the layout of the C++ assignment posterior: `species extract run feature molecule fraction`, one row per candidate and one for `<unlisted>`, fraction 1 on the true explanation and 0 elsewhere. A feature with no molecule has its 1 on `<unlisted>`, and so does a feature whose true structure [Top-k](#top-k-scenario) left unlisted. |
 | `simulated_parameters.txt` | Also `filter_proba_<filter>_<molecule leaf>`, named as the trace names it (the byte index the C++ stores; the probability is `(index + 0.5) / 255`), `contamination_proba` (κ), `ms_lambda` (λ) and `ms_unknown_rate` (ρ). With an outside pool, also `ms_outside_pool`, `ms_outside_detection` and `ms_outside_rate`, [below](#outside-structures). |
 
@@ -276,8 +281,8 @@ uv run python simulate_independent.py --mass_spec dense --g0_draw_shape 1     # 
 uv run python simulate_independent.py --mass_spec dense --g0_draw_shape 1.5   # ..._ms_dense_g0sweep_a1.5
 ```
 
-With `--g0_draw_shape a`, every wrong row scores x ~ Beta(a, 3), and `log_incorrect_density`
-is written as the Beta(1, 3) log density, ln 3 + 2 ln(1 − x), at each row's score, whatever
+With `--g0_draw_shape a`, every wrong row scores x ~ Beta(a, 3), and the g0 of the written
+ratio is the Beta(1, 3) density, with the log ln 3 + 2 ln(1 − x), at each row's score, whatever
 a is. True rows, lists and every other draw are those of the flat scenario of the same seed:
 a wrong score is the Beta(a, 3) inverse CDF at the same uniform draw, so the families of one
 seed differ in the wrong scores alone. Without the option the density is flat, as before.
@@ -300,11 +305,11 @@ uv run python simulate_independent.py --mass_spec dense --outside_pool 512 --top
 ```
 
 SIRIUS keeps only the Top-k proposed structures of a feature (k = 200), which cuts 14.1% of
-the real features, and feature-probabilities fits its densities on the rows it is given. With
-`--top_k k` the simulator does both. The option needs `--outside_pool`, so that a pool can be
-larger than the molecule leaves, and it does not combine with `--g0_draw_shape`. The scenario
-name gains `_topk<k>` after `_outside`, so the glob of the outside family, `..._outside`, does
-not match it.
+the real features, and a calibration can only be fitted on the rows it is given. With
+`--top_k k` the simulator does both, with fitted densities. The option needs `--outside_pool`,
+so that a pool can be larger than the molecule leaves, and it does not combine with
+`--g0_draw_shape`. The scenario name gains `_topk<k>` after `_outside`, so the glob of the
+outside family, `..._outside`, does not match it.
 
 - **Pools.** Each feature draws a pool of N_f structures in place of its n_f ~ Uniform{1..20}
   list: a source and N_f − 1 decoys, or N_f decoys for an unknown feature, uniformly from the
@@ -319,9 +324,9 @@ not match it.
   assignment puts its 1 on `<unlisted>`. With Beta(5, 1) true scores this is rare.
   `meta.json` counts these features under `mass_spec.n_truths_below_k`, and the cut ones
   under `mass_spec.n_cut_features`.
-- **Densities.** The written log g1 and log g0 are histograms with 20 equal bins on [0, 1]:
+- **Densities.** The g1 and g0 of the written ratio are histograms with 20 equal bins on [0, 1]:
   g1 of the listed true rows of a calibration set, and g0 of its listed wrong rows. An empty
-  bin gets the density 10⁻³, so every written log density is finite. The calibration set is
+  bin gets the density 10⁻³, so every written log ratio is finite. The calibration set is
   10,000 features, each of a true structure drawn uniformly from the M + P structures, with
   the same pools, k and score draws as the scenario: ground-truth features, as
   feature-probabilities' are. It draws from its own stream, `SeedSequence(seed).spawn(1)[0]`,
@@ -340,7 +345,7 @@ not match it.
 Two ablations separate the three changes of the scenario. Each keeps every draw of
 `_topk<k>`, so a difference report against it isolates one change:
 
-- `--topk_true_densities` (suffix `_truedens`) writes the densities the scores are drawn
+- `--topk_true_densities` (suffix `_truedens`) takes the densities the scores are drawn
   from, Beta(5, 1) and flat, in place of the fitted histograms. It fits no calibration set.
 - `--topk_no_cut` (suffix `_nocut`) lists the whole pool. With `--topk_true_densities`,
   `..._topk200_nocut_truedens` changes only the list lengths against `_outside`.
@@ -511,15 +516,18 @@ so it has no default, and `launch` refuses mass-spec data without `--tau`. Set i
    `pixi run launch NAME --tau 1 --launch tau-1`. A field or assignment posterior that moves
    much across these values is set by τ, not by the data.
 
+τ keeps its meaning with evidence ratios, but a value tuned with the former likelihood ratios
+must be checked again.
+
 ### The unknown rate ρ
 
 ρ is the unknown molecule's weight per structure proposed for a feature
-([ADR-0018](../docs/adr/0018-mass-spec-candidates-enter-by-likelihood-ratio.md)). It is an
-input, not an estimate. `launch` defaults to 1.4, and `--rho` changes it. 1.4 is 122, the
-unknown weight that ADR-0018 reads off the held-out odds, over the mean of about 87 proposed
-structures per feature there. Its source is to be the refit of c = ρ·n_f in feature-probabilities
-(`evaluate-calibration`), with outside structures counted as listed. That refit is pending.
-Every held-out feature there has a molecule, so the refit is a lower bound on ρ (ADR-0020).
+([ADR-0022](../docs/adr/0022-mass-spec-candidates-enter-by-evidence-ratio.md)). It is an
+input, not an estimate. `launch` defaults to 1, and `--rho` changes it. The evidence ratios
+already hold the odds of the unknown molecule in the ground truth of feature-probabilities, so
+ρ is a correction to those odds, and 1 means "as in the ground truth". A value fitted for the
+former likelihood ratios, 1.4 or 1.314, would count those odds twice. 1 is a lower bound for
+field data: a library compound is more likely to be listed than a field molecule.
 
 ## The mixing cost of dropping the block update
 

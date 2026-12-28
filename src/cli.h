@@ -82,11 +82,11 @@ public:
 	static inline std::string MS_DATA_FILENAME;
 
 	/// The unknown rate `rho`: the unknown molecule's weight per structure proposed for a feature.
-	/// Required with `--ms_data`, no default. The mass-spec loader checks that it is positive and
-	/// finite.
+	/// 1 means "as in the ground truth" of the evidence ratios (ADR-0022). Required with
+	/// `--ms_data`, no default. The mass-spec loader checks that it is positive and finite.
 	static inline double MS_UNKNOWN_RATE = 0.0;
 
-	/// The outside rate `tau`: the factor on an outside structure's likelihood ratio in the unknown
+	/// The outside rate `tau`: the factor on an outside structure's evidence ratio in the unknown
 	/// weight of its feature (ADR-0020). Required with `--ms_data`, no default. The mass-spec
 	/// loader checks that it is at least 0 and finite.
 	static inline double MS_OUTSIDE_RATE = 0.0;
@@ -282,17 +282,17 @@ public:
 		             "MS feature back to the unknown molecule (in (0,1))\n";
 		std::cout
 		    << "--ms_data                      Mass-spec file, tab-separated, with the header "
-		       "'species extract run filter feature molecule log_correct_density "
-		       "log_incorrect_density'. A run is keyed by its species and its run id. Each "
-		       "filter of the loaded runs gets its own filter probabilities (required in a build "
-		       "with mass spec, letter 'm')\n";
+		       "'species extract run filter feature molecule log_evidence_ratio'. A run is "
+		       "keyed by its species and its run id. Each filter of the loaded runs gets its "
+		       "own filter probabilities (required in a build with mass spec, letter 'm')\n";
 		std::cout << "--ms_unknown_rate              Unknown rate rho of the mass-spec data: the "
 		             "unknown molecule's weight per structure proposed for a feature. A feature's "
 		             "unknown weight is rho times its number of proposed structures, plus tau "
-		             "times the likelihood ratios of its outside structures. Positive and "
+		             "times the evidence ratios of its outside structures. 1 keeps the odds of "
+		             "the ground truth that the evidence ratios were fitted on. Positive and "
 		             "finite. Required with --ms_data\n";
 		std::cout << "--ms_outside_rate              Outside rate tau of the mass-spec data: the "
-		             "factor on the likelihood ratio of each outside structure in the unknown "
+		             "factor on the evidence ratio of each outside structure in the unknown "
 		             "weight of its feature. An outside structure is a proposed structure that "
 		             "is not a molecule leaf. At least 0 and finite. At 0 the unknown weight is "
 		             "rho times the number of proposed structures. Required with --ms_data\n";

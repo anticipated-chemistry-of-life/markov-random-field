@@ -38,7 +38,7 @@ static constexpr uint8_t MAX_FILTER_PROBABILITY_INDEX = 254;
 static constexpr double CALIBRATION_BINS_PER_NAT = 16.0;
 
 /// The weight each bin stands for relative to its feature's largest weight, in linear space. Bin 0
-/// is the largest weight, a candidate's likelihood ratio or the unknown weight. Bin 255 is the
+/// is the largest weight, a candidate's evidence ratio or the unknown weight. Bin 255 is the
 /// floor, `e^(-255/16)`.
 inline const std::array<double, 256> RELATIVE_CALIBRATION_SCORE = [] {
 	std::array<double, 256> scores{};

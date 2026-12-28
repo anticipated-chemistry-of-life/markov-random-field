@@ -160,26 +160,24 @@ runs = json.loads(Path("runs.json").read_text())
 used = sorted({{(option("--mzml-dir") / name).read_text() for name in present}})
 header = [
     "species", "extract_id", "run_id", "ionization_mode", "instrument_type",
-    "extraction_method", "feature_id", "inchikey_2d", "log_correct_density",
-    "log_incorrect_density",
+    "extraction_method", "feature_id", "inchikey_2d", "log_evidence_ratio",
 ]
 rows = []
 for run in used:
     content = runs[run]
     # `annotate` stored the species that its table gave.
     species = taxa[min(n for n in present if (option("--mzml-dir") / n).read_text() == run)]
-    for feature, molecule, mode, instrument, method, correct, incorrect in content["rows"]:
+    for feature, molecule, mode, instrument, method, ratio in content["rows"]:
         rows.append([species, content["extract"], run, mode, instrument, method,
-                     feature, molecule, correct, incorrect])
+                     feature, molecule, ratio])
 # The order of `export-scores`.
 rows.sort(key=lambda row: row[:3])
 with open(option("--output"), "w", newline="") as f:
     csv.writer(f, lineterminator="\\n").writerows([header, *rows])
 print(json.dumps({{
-    "kde_model_id": 2,
-    "kde_model_artifact_path": "models/newest.pkl",
+    "calibration_model_id": 2,
     "rows": len(rows),
-    "rows_without_densities": sum("" in row[-2:] for row in rows),
+    "rows_without_evidence_ratio": sum(row[-1] == "" for row in rows),
     "files_without_run": [],
 }}))
 """
@@ -217,7 +215,7 @@ class Workspace:
 
     def run(self, run: str, rows: list[tuple], extract: str = "E1") -> None:
         """What the SIRIUS run `run` holds: rows of (feature, molecule, ionization mode,
-        instrument type, extraction method, log correct density, log incorrect density).
+        instrument type, extraction method, log evidence ratio).
         """
         path = self.features / "runs.json"
         runs = json.loads(path.read_text()) if path.exists() else {}

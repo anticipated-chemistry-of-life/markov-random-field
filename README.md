@@ -220,7 +220,8 @@ A preparation with mass-spec data needs [`uv`](https://docs.astral.sh/uv/) and t
 repository next to this one. It takes the mzML files of the scope's species, annotates with SIRIUS
 those that the annotation database does not hold yet, and writes `ms_data.tsv`.
 `--feature-probabilities`, `--metadata` and `--db` replace the directory, the metadata table and the
-database. `--filter-by` and `--max-log-ratio` change how `ms_data.tsv` is written.
+database. `--filter-by` and `--max-log-ratio` change how `ms_data.tsv` is written: the first sets
+the filter labels, and the second caps the log evidence ratio, which has no cap by default.
 `--lotus-only` prepares without mass-spec data.
 
 A name in the metadata table matches a species by its genus and species words, also in another
@@ -250,6 +251,12 @@ permission for one run and is not remembered: give it again when you resume. A f
 failed with the same database and `feature-probabilities` directory is named and not tried again.
 Delete `failed_files.json` in the inference directory to retry it.
 
+`ms_data.tsv` has one row per proposed structure, with its log evidence ratio in the last column,
+`log_evidence_ratio`. feature-probabilities fits these values
+([ADR-0022](docs/adr/0022-mass-spec-candidates-enter-by-evidence-ratio.md)). An older `ms_data.tsv`
+has two log densities instead, and `acol` refuses it. Prepare such an inference again under another
+name, or delete its directory first.
+
 The preparation exports the scores of the whole scope at once. `export-scores` refuses a run whose
 stored species, ionization mode, instrument type or extraction method differs from the metadata
 table, and says how to repair it.
@@ -266,9 +273,11 @@ pixi run launch rosaceae --tau 0.1 --rho 2 --iterations 5000 --threads 32 --seed
 ```
 
 `launch` builds the release preset that the inference needs and runs `acol infer`. `--tau` is
-required with mass-spec data and refused without it. `--rho` defaults to 1.4 and `--iterations` to
-10,000. Each launch writes to its own directory, `inferences/<name>/launches/<launch>/`, and never
-overwrites one. Without `--launch`, the start time names it.
+required with mass-spec data and refused without it. `--rho` defaults to 1, which means "as in the
+ground truth", and `--iterations` to 10,000. Do not reuse a ρ that was fitted for the former
+likelihood ratios. Each launch writes to its own directory,
+`inferences/<name>/launches/<launch>/`, and never overwrites one. Without `--launch`, the start
+time names it.
 [model_validation/README.md](model_validation/README.md#inputs-for-real-data) says how to choose τ
 and where the priors come from.
 

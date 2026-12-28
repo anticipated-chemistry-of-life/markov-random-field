@@ -20,13 +20,17 @@ shares no code with the C++:
 * by default a wrong row scores x ~ Uniform(0,1) and a true row x ~ Beta(5,1), so the log
   correct density is ln 5 + 4 ln x and the log incorrect density is 0. All of these draw
   settings are the fields of `MassSpecOptions`. With `g0_draw_shape` a, a wrong row scores
-  Beta(a, 3) and the log incorrect density is written as Beta(1, 3)'s: correct at a = 1,
+  Beta(a, 3) and the log incorrect density is taken as Beta(1, 3)'s: correct at a = 1,
   too low on high scores at a > 1;
 * with `top_k` k (SIRIUS-style Top-k), a feature draws a pool of N_f structures, N_f
   log-normal, and lists only the top min(N_f, k) of its pool by score. A true structure that
-  ranks below k is not listed, but its molecule still counts as detected. The written log
-  densities are then histograms fit on the listed rows of a separate calibration set, as
-  feature-probabilities fits its densities.
+  ranks below k is not listed, but its molecule still counts as detected. The log densities
+  are then histograms fit on the listed rows of a separate calibration set.
+
+The data file holds one value per row, the log correct density minus the log incorrect density,
+in the column `log_evidence_ratio`. It is a likelihood ratio, which takes the evidence ratio's
+place in the model's weights. It holds no odds of the unknown molecule, so rho is not 1 here
+(ADR-0022).
 
 rho = lambda / N, N being the number of molecule leaves plus the pool, and tau = p_o / (1 - p_o):
 a consequence of the story, not a choice (the README derives them). Top-k breaks the
@@ -126,23 +130,23 @@ class MassSpecOptions:
     """A feature proposes `n_f ~ Uniform{1..max_candidates}` structures."""
     correct_shape: float = 5.0
     """A true row scores Beta(correct_shape, 1): its density is `correct_shape x^(correct_shape - 1)`,
-    and `log_correct_density` is that density's log at every row's score."""
+    and the log correct density of every row is that density's log at its score."""
     incorrect_shape: float = 1.0
     """A wrong row scores Beta(incorrect_shape, 1); 1 is Uniform(0, 1)."""
     log_incorrect_density: float = 0.0
-    """The `log_incorrect_density` column as written. 0 is a flat density."""
+    """The log incorrect density of every row. 0 is a flat density."""
     outside_pool: int = 0
     """The number of outside molecules (ADR-0020): molecules with no leaf in the tree, that
     a feature can list. 0 is no outside structure at all, and leaves every draw as it was."""
     g0_draw_shape: float | None = None
-    """`a`: a wrong row scores Beta(a, 3), and the `log_incorrect_density` column is the
+    """`a`: a wrong row scores Beta(a, 3), and the log incorrect density is the
     Beta(1, 3) log density at each row's score, whatever `a` is. 1 is a correct non-flat
-    incorrect density. Above 1, decoys score higher than the written density says. `None`
+    incorrect density. Above 1, decoys score higher than that density says. `None`
     leaves `incorrect_shape` and `log_incorrect_density` in charge."""
     top_k: int | None = None
     """k: a feature draws a pool of N_f structures and lists the top min(N_f, k) of it by
     score. N_f is log-normal with median `pool_median` and the spread that cuts `cut_share`
-    of the features, clipped to 1 and to the number of structures. The written log densities
+    of the features, clipped to 1 and to the number of structures. The log densities
     are histograms fit on the listed rows of a calibration set. Needs the outside pool, so
     that a pool can be larger than the molecule leaves. `None` lists every proposed structure,
     and n_f ~ Uniform{1..max_candidates}."""
@@ -156,7 +160,7 @@ class MassSpecOptions:
     """Ablation, under `top_k`: `False` lists the whole pool, so only the pool sizes change.
     The draws stay those of the cut scenario."""
     fit_densities: bool = True
-    """Ablation, under `top_k`: `False` writes the densities the scores are drawn from, as
+    """Ablation, under `top_k`: `False` takes the densities the scores are drawn from, as
     without Top-k, and fits no calibration set. The draws stay those of the fitted scenario."""
 
     filter_proba_prior_parameters: tuple[float, float] = FILTER_PROBA_PRIOR_PARAMETERS
@@ -169,7 +173,7 @@ class MassSpecOptions:
             if not (math.isfinite(self.g0_draw_shape) and self.g0_draw_shape >= 1.0):
                 raise ValueError(
                     f"g0_draw_shape must be finite and >= 1, not {self.g0_draw_shape}: below 1 "
-                    "decoys would score lower than the written Beta(1, 3) says."
+                    "decoys would score lower than the Beta(1, 3) of the written ratio says."
                 )
             if self.incorrect_shape != 1.0 or self.log_incorrect_density != 0.0:
                 raise ValueError(
@@ -199,7 +203,7 @@ class MassSpecOptions:
             or self.max_candidates != 20
         ):
             raise ValueError(
-                "top_k draws the pool sizes and writes fitted densities, so g0_draw_shape, "
+                "top_k draws the pool sizes and fits the densities, so g0_draw_shape, "
                 "log_incorrect_density and max_candidates must keep their defaults."
             )
 
@@ -212,20 +216,20 @@ class MassSpecOptions:
 
 
 G0_SHAPE_B = 3.0
-"""The second shape parameter, b, of the Beta(a, 3) wrong-score draw and of the written
-Beta(1, 3)."""
+"""The second shape parameter, b, of the Beta(a, 3) wrong-score draw and of the Beta(1, 3)
+that the written ratio divides by."""
 
 
 def written_log_g0(x: np.ndarray) -> np.ndarray:
-    """The Beta(1, 3) log density, ln 3 + 2 ln(1 - x): the written incorrect density of a
-    scenario with `g0_draw_shape`."""
+    """The Beta(1, 3) log density, ln 3 + 2 ln(1 - x): the incorrect density that the written
+    ratio of a scenario with `g0_draw_shape` divides by."""
     return np.log(G0_SHAPE_B) + (G0_SHAPE_B - 1.0) * np.log1p(-x)
 
 
 DENSITY_BINS = 20
 """The fixed number of equal bins on [0, 1] of a fitted density histogram."""
 DENSITY_FLOOR = 1e-3
-"""The density an empty bin of a fitted histogram gets, so every written log density is
+"""The density an empty bin of a fitted histogram gets, so every written log ratio is
 finite."""
 
 
@@ -259,8 +263,8 @@ def _log_histogram(x: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class HistogramDensities:
-    """The written g1 and g0 of a Top-k scenario: histograms of the calibration set's
-    listed true rows and listed wrong rows."""
+    """The g1 and g0 of the written ratio of a Top-k scenario: histograms of the calibration
+    set's listed true rows and listed wrong rows."""
 
     log_g1: np.ndarray
     log_g0: np.ndarray
@@ -351,7 +355,7 @@ class Feature:
     """The score of each proposed structure."""
     log_correct: np.ndarray
     log_incorrect: np.ndarray
-    """The `log_incorrect_density` column as written, one value per row."""
+    """The two log densities of each row. The data file holds their difference."""
     true_molecule: int | None
     """The structure that made the feature; `None` for an unknown feature. Under Top-k it can
     be missing from `candidates`, and it still counts as detected."""
@@ -383,7 +387,7 @@ class MassSpecTruth:
     features: list[Feature]
     species_with_runs: np.ndarray
     densities: HistogramDensities | None = None
-    """The written densities under Top-k."""
+    """The fitted densities under Top-k."""
     calibration: Calibration | None = None
     """The calibration set the densities are fit on, under Top-k."""
 
@@ -614,7 +618,7 @@ def _draw_feature(
     n_structures: int,
 ) -> Feature:
     """One feature of structure `source`, or an unknown one when `source` is -1, with the
-    log densities written at its scores: `densities` under Top-k, else the options' own."""
+    log densities at its scores: `densities` under Top-k, else the options' own."""
     candidates, x, true_score, pool_size = _draw_list(rng, options, source, n_structures)
     if densities is not None:
         log_correct, log_incorrect = densities.at(x)
@@ -656,7 +660,7 @@ def write_data(
     species: TreeIndex,
     molecules: TreeIndex,
 ) -> None:
-    """The loader's eight columns, each run under its own filter."""
+    """The loader's seven columns, each run under its own filter."""
     species_names = species.leaf_names()
     molecule_names = structure_names(molecules, truth.options.outside_pool)
     frames = [
@@ -668,8 +672,7 @@ def write_data(
                 "filter": f.filter,
                 "feature": f.feature,
                 "molecule": molecule_names[f.candidates],
-                "log_correct_density": f.log_correct,
-                "log_incorrect_density": f.log_incorrect,
+                "log_evidence_ratio": f.log_correct - f.log_incorrect,
             }
         )
         for f in truth.features
