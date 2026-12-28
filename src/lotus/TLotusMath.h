@@ -3,7 +3,7 @@
 //
 // A LOTUS record is an occurrence someone reported in the literature, so its probability is not a
 // flat error rate: a present pair is reported only if anyone looked, and how hard anyone looked is
-// the research effort spent on that pair (CONTEXT.md, "Research effort", "LOTUS record").
+// the research effort spent on that pair (GLOSSARY.md, "Research effort", "LOTUS record").
 //
 // Research effort is a product over the trees of `1 - exp(-gamma_i * log(count_i + 1))`,
 // where `count_i` is the paper count of the leaf that cell occupies in dimension `i` and `gamma_i`
@@ -17,7 +17,7 @@
 // depends on where it sits. That asymmetry is the whole point of the source: a missing record for a
 // well-studied pair is evidence of absence, and for an unstudied pair it is evidence of nothing.
 //
-// The transform `log(count + 1)` lives here rather than in the reader, because CONTEXT.md makes
+// The transform `log(count + 1)` lives here rather than in the reader, because GLOSSARY.md makes
 // the raw publication count the input to research effort. Applying it while reading the file gave
 // a reader that returned something other than paper counts, which the validation harness records
 // as a trap: simulating LOTUS data from raw counts is indistinguishable from an inference bug.

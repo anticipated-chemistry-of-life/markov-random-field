@@ -20,7 +20,7 @@ class TPhylogeny;
 /// does not mention keep a count of zero.
 ///
 /// The `log(count + 1)` that research effort consumes is applied by `lotus_math::TReportingModel`,
-/// not here: CONTEXT.md makes the raw count the input to research effort, and a reader that
+/// not here: GLOSSARY.md makes the raw count the input to research effort, and a reader that
 /// quietly returned logs was a documented trap in the validation harness.
 ///
 /// Throws coretools::TUserError if the parameter is missing, the file does not have two columns,

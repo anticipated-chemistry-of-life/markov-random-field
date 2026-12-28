@@ -1,13 +1,13 @@
 //
 // The bin <-> branch-length correspondence for one tree.
 //
-// Branch lengths are never continuous in this model: they are only ever bins (CONTEXT.md, "Bin").
+// Branch lengths are never continuous in this model: they are only ever bins (GLOSSARY.md, "Bin").
 // This module owns that correspondence and nothing else. It is a pure function of `n_bins`, with no
 // knowledge of the tree's topology, of stattools parameters, or of the random generator: callers
 // draw, this module consumes. That is what makes it testable without building an MCMC.
 //
 // The branch-length budget is the invariant tying the pieces together: a tree's bins always sum to
-// `n_branches * n_bins / 2`, equivalently the mean grid branch length is exactly 1 (CONTEXT.md,
+// `n_branches * n_bins / 2`, equivalently the mean grid branch length is exactly 1 (GLOSSARY.md,
 // "Branch-length budget"). `bins_from_lengths` establishes it and `step_direction` preserves it, so
 // both live here rather than one here and one in the caller.
 //

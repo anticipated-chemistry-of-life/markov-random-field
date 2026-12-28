@@ -218,7 +218,7 @@ void TMarkovField::_throw_if_the_fixed_field_is_empty() const {
 	                            "(--set_Y)");
 }
 
-/// The chain start, which CONTEXT.md names and ADR-0005 argues.
+/// The chain start, which GLOSSARY.md names and ADR-0005 argues.
 ///
 /// The field takes the LOTUS records. Each tree field the run did not supply takes the field. Each
 /// tree the run did not supply then initialises every internal node from its children. With no

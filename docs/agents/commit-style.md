@@ -9,7 +9,7 @@ A commit message is read while bisecting. A code comment is read while the reade
 - **One idea per sentence.** Put the next idea in the next sentence.
 - **Active voice.** Name who does the thing. "The block update writes the cell", not "the cell is written".
 - **Short sentences.** About 20 words. A sentence that needs a comma to hold two clauses is two sentences.
-- **Plain words.** Prefer the short word. Keep the domain terms exactly as `CONTEXT.md` spells them.
+- **Plain words.** Prefer the short word. Keep the domain terms exactly as `GLOSSARY.md` spells them.
 - **One word per thing.** The glossary decides which word. Use it every time.
 - **Present tense for behaviour.** "The sparse window buffers the insert." Past tense is for what the commit changed.
 - **State the defect, the cause, the repair.** In that order, and stop.

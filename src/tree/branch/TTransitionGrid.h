@@ -1,7 +1,7 @@
 //
 // The two-state process of one clique, discretised onto a bin grid.
 //
-// One clique carries one alpha and one nu (CONTEXT.md, "Alpha", "Nu"), which together define a
+// One clique carries one alpha and one nu (GLOSSARY.md, "Alpha", "Nu"), which together define a
 // two-state continuous-time Markov chain on the tree's branches:
 //
 //     Lambda = [[  -alpha * nu   ,     alpha * nu   ],

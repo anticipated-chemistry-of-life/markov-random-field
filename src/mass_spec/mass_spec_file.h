@@ -1,5 +1,5 @@
 //
-// Reads the mass-spec file into runs (CONTEXT.md, "Mass spectrometry").
+// Reads the mass-spec file into runs (GLOSSARY.md, "Mass spectrometry").
 //
 // The file is tab-separated. Its header is exactly
 //

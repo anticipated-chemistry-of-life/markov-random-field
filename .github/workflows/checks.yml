@@ -33,6 +33,13 @@ jobs:
           cache: true
       - name: Every source file is clang-format clean
         run: pixi run fmt-check
+      # The glossary was once CONTEXT.md. The ADRs keep the old name as history.
+      - name: The glossary goes by its current name
+        run: |
+          if git grep -n 'CONTEXT\.md' -- src tests docs/agents; then
+            echo "error: CONTEXT.md is now GLOSSARY.md" >&2
+            exit 1
+          fi
 
   unit-tests:
     runs-on: ubuntu-latest

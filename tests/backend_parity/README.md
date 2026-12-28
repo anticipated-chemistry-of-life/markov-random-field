@@ -39,7 +39,7 @@ Four files, small enough that both chains run in well under a second:
 | `molecules.txt` | one root, three internal children, two leaves each: 10 nodes, 6 leaves   |
 | `*_papers.txt`  | a distinct paper count per leaf, so research effort varies by cell       |
 
-(Internal nodes include the root, per `CONTEXT.md`.)
+(Internal nodes include the root, per `GLOSSARY.md`.)
 
 The two trees are deliberately different shapes, so that no container the run asks for is square:
 the field is 8x6, the species node state 15x6 and the molecules node state 8x10. A square container

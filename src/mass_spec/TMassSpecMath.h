@@ -1,7 +1,7 @@
 //
 // The likelihood of the mass-spectrometry data source.
 //
-// A species' runs observe the field through their assignments (CONTEXT.md, "Mass spectrometry").
+// A species' runs observe the field through their assignments (GLOSSARY.md, "Mass spectrometry").
 // A molecule is detected in a run when some feature is assigned to it. Whether it is detected
 // depends on whether it is present. Take the field state `y` of the (species, molecule) cell.
 // Take the filter probability `f` of (run's filter, molecule) and the contamination probability

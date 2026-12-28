@@ -1,0 +1,4 @@
+- Writing a commit message or code comment, or reviewing a diff: `docs/agents/commit-style.md`
+- Naming a domain concept, or changing the model: `docs/agents/domain.md`
+- Reading or writing issues: `docs/agents/issue-tracker.md`
+- Claiming that chain output is unchanged: `pixi run byte-identity <base>`

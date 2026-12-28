@@ -2,7 +2,7 @@
 // The indexed set of one tree's cliques: a clique number and the cell subscript it stands for.
 //
 // A clique of a tree carries a leaf in every dimension but that tree's own, which carries a 0
-// (CONTEXT.md, "Clique"). This module owns the correspondence between a clique's number and that
+// (GLOSSARY.md, "Clique"). This module owns the correspondence between a clique's number and that
 // subscript, in both directions, and nothing else. It holds no storage, no topology, no parameter
 // and no generator, so a test builds one from two numbers.
 //
