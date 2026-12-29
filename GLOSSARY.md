@@ -120,6 +120,26 @@ _Avoid_: random number, uniform variate, the cell's random draw
 The strided view a storage opened over itself, given a start, a count and a stride. The term survives only to name what ADR-0006 built and ADR-0009 retired. A storage is addressed one cell at a time now: it hands an updater a pointer to the cell, and the updater writes the cell where it lies or defers the one insert it cannot make in place. ADR-0006 built the window so that each storage could bring the traversal that suits it, because a point lookup on the sorted-vector matrix cost a search of a line. Both sparse storages hold their cells in a hash map now, so a lookup is a hash and the two backends traverse alike. ADR-0009 records the two invariants the window's lifetime used to enforce for free. See ADR-0009.
 _Avoid_: slice, view, buffer, current state
 
+**Burn-in round**:
+One of the equal stretches of iterations a chain runs before the iterations it counts. The proposal widths are adjusted at the end of every round, the last one included, and stay fixed from then on.
+_Avoid_: burnin (for one round), warm-up, adaptation phase
+
+**Monitored quantity**:
+A number read off the chain at every iteration to judge how the chain is moving: each scalar parameter, the number of ones in the field, and the number of leaf pairs in bucket 2. The per-clique parameters, the branch lengths, the filter probabilities and the single cells of the field are not monitored, so nothing said about the monitored quantities is a statement about any one cell's posterior.
+_Avoid_: metric, statistic, tracked parameter
+
+**Split R-hat**:
+How far the first and the second half of one stretch of a chain disagree about a monitored quantity, compared with the spread inside each half. It is computed on the ranks of the values, so a few extreme values at the start of the stretch cannot hide a trend. 1 means the halves agree. Read within a single chain, a large value shows that the chain has not converged, and a value near 1 does not show that it has.
+_Avoid_: convergence score, Gelman-Rubin (that one compares several chains)
+
+**Effective sample size**:
+The number of independent draws that a stretch of correlated values of a monitored quantity is worth: its length divided by its integrated autocorrelation time.
+_Avoid_: number of samples, sample count
+
+**Move rate**:
+The fraction of the iterations of a stretch at which a scalar parameter changed its value. Near 0 the parameter is stuck, and its effective sample size and split R-hat say little.
+_Avoid_: acceptance rate (that one is counted per proposal, by stattools)
+
 ## Branch lengths
 
 **Bin**:
