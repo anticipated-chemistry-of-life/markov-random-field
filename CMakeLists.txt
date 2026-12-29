@@ -92,16 +92,20 @@ include(FetchContent)
 # -isystem. Without it the strict warning set below is applied to the headers of
 # armadillo, fmt and friends -- which xmake never did, because it pulls those in
 # as packages -- and -Wformat=2 -Werror fails the build inside armadillo_bits.
+#
+# The two commits are pinned. An upstream change reaches a build only when a
+# commit here moves the pin. Move both together, because stattools needs a
+# matching coretools.
 FetchContent_Declare(
   coretools
   GIT_REPOSITORY https://bitbucket.org/wegmannlab/coretools.git
-  GIT_TAG master
+  GIT_TAG db3a20ec4ca3726f5f4978545cc0038313d0593a
   SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/coretools" SYSTEM)
 
 FetchContent_Declare(
   stattools
   GIT_REPOSITORY https://bitbucket.org/wegmannlab/stattools.git
-  GIT_TAG master
+  GIT_TAG 4f3ad102bf1e6ed22cabeec40e9e52e61aa63595
   SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/stattools" SYSTEM)
 
 FetchContent_MakeAvailable(coretools stattools)

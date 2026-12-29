@@ -25,6 +25,7 @@ class TStubNode : public stattools::TObservationBase {
 
 public:
 	const std::string &name() const override { return _name; }
+	void tellBoxAboveIfPriorParametersChanged() override {}
 	void tellBoxAboveToInitStorage() override {}
 	void constructDAG(stattools::TDAG &, stattools::TDAG &) override {}
 	void guessInitialValues() override {}
