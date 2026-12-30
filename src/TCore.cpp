@@ -130,7 +130,8 @@ TModel::TModel(size_t n_iterations, const std::string &prefix, bool simulate)
 
 	// create the likelihood box that owns the Markov field and all data sources
 	_data_model = std::make_unique<TDataModel>(_trees, sources, &_error_probability, n_iterations,
-	                                           _markov_field_stattools_param, _prefix, simulate);
+	                                           _markov_field_stattools_param, _mean_log_nu,
+	                                           _var_log_nu, _prefix, simulate);
 
 	// note: fixed prior parameters are now passed through the TParameterDefinition at
 	// construction time, because TNodeTyped's constructor immediately forwards them to the
