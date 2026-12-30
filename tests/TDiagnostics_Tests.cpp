@@ -4,11 +4,13 @@
 
 #include "diagnostics/TRecorder.h"
 #include "diagnostics/diagnostics.h"
+#include "diagnostics/problems.h"
 #include "temp_file.h"
 #include "gtest/gtest.h"
 
 #include <cmath>
 #include <cstddef>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -29,7 +31,7 @@ struct TFakeParameter {
 
 TEST(Diagnostics, mean_sd_and_move_rate_of_a_known_series) {
 	const std::vector<double> values{1.0, 1.0, 3.0, 3.0, 7.0};
-	const auto summary = diagnostics::summarize(values, TKind::scalar_parameter);
+	const auto summary = diagnostics::summarize(values, TKind::scalar_parameter, TPhase::burnin);
 
 	EXPECT_DOUBLE_EQ(summary.mean, 3.0);
 	EXPECT_DOUBLE_EQ(summary.sd.value(), std::sqrt(6.0));
@@ -38,16 +40,158 @@ TEST(Diagnostics, mean_sd_and_move_rate_of_a_known_series) {
 
 TEST(Diagnostics, a_field_count_has_no_move_rate) {
 	const std::vector<double> values{4.0, 5.0};
-	EXPECT_FALSE(diagnostics::summarize(values, TKind::field_count).move_rate.has_value());
+	EXPECT_FALSE(
+	    diagnostics::summarize(values, TKind::field_count, TPhase::burnin).move_rate.has_value());
 }
 
 TEST(Diagnostics, one_value_has_neither_sd_nor_move_rate) {
 	const std::vector<double> values{4.0};
-	const auto summary = diagnostics::summarize(values, TKind::scalar_parameter);
+	const auto summary = diagnostics::summarize(values, TKind::scalar_parameter, TPhase::burnin);
 
 	EXPECT_DOUBLE_EQ(summary.mean, 4.0);
 	EXPECT_FALSE(summary.sd.has_value());
 	EXPECT_FALSE(summary.move_rate.has_value());
+}
+
+/// An AR(1) series of unit variance. Its autocorrelation time is (1 + phi) / (1 - phi).
+std::vector<double> ar1(double phi, size_t n, unsigned seed) {
+	std::mt19937 generator(seed);
+	std::normal_distribution<double> normal;
+	std::vector<double> values(n);
+	values[0] = normal(generator);
+	for (size_t i = 1; i < n; ++i) {
+		values[i] = phi * values[i - 1] + std::sqrt(1.0 - phi * phi) * normal(generator);
+	}
+	return values;
+}
+
+diagnostics::TSummary sampled(const std::vector<double> &values) {
+	return diagnostics::summarize(values, TKind::scalar_parameter, TPhase::sampling);
+}
+
+TEST(Diagnostics, an_independent_series_has_an_rhat_of_one_and_an_ess_of_its_length) {
+	const auto summary = sampled(ar1(0.0, 10000, 1));
+
+	EXPECT_NEAR(summary.split_rhat.value(), 1.0, 0.005);
+	EXPECT_NEAR(summary.effective_sample_size.value(), 10000.0, 500.0);
+	EXPECT_FALSE(summary.still_drifting);
+	EXPECT_FALSE(summary.barely_moving);
+	EXPECT_FALSE(summary.too_few_draws);
+}
+
+TEST(Diagnostics, an_ar1_series_has_its_known_autocorrelation_time) {
+	const double phi   = 0.9;
+	const auto summary = sampled(ar1(phi, 200000, 2));
+	const double tau   = 200000.0 / summary.effective_sample_size.value();
+
+	EXPECT_NEAR(tau, (1.0 + phi) / (1.0 - phi), 1.0);
+}
+
+TEST(Diagnostics, the_ess_is_that_of_the_mixing_analysis) {
+	// effective_sample_size of model_validation/src/mixing/traces.py gives these values.
+	const std::vector<double> values{2, 3, 5, 4, 6, 7, 7, 8, 6, 5, 4, 4, 3, 1, 2, 2};
+	EXPECT_NEAR(sampled(values).effective_sample_size.value(), 4.115717707757509, 1e-9);
+}
+
+TEST(Diagnostics, a_steady_trend_is_still_drifting) {
+	std::vector<double> values = ar1(0.0, 1000, 3);
+	for (size_t i = 0; i < values.size(); ++i) { values[i] += 0.005 * static_cast<double>(i); }
+
+	EXPECT_TRUE(sampled(values).still_drifting);
+}
+
+TEST(Diagnostics, an_extreme_first_value_does_not_hide_a_trend) {
+	std::vector<double> values = ar1(0.0, 1000, 4);
+	for (size_t i = 0; i < values.size(); ++i) { values[i] += 0.005 * static_cast<double>(i); }
+	// The plain split R-hat of this series is near 1: the first value swamps the variance.
+	values[0] = 1e6;
+
+	EXPECT_TRUE(sampled(values).still_drifting);
+}
+
+TEST(Diagnostics, a_stuck_parameter_is_barely_moving_and_nothing_else) {
+	// One step in 100: it drifts and has few draws, but neither is reported.
+	std::vector<double> values(101, 1.0);
+	for (size_t i = 50; i < values.size(); ++i) { values[i] = 2.0; }
+	const auto summary = sampled(values);
+
+	EXPECT_TRUE(summary.barely_moving);
+	EXPECT_FALSE(summary.still_drifting);
+	EXPECT_FALSE(summary.too_few_draws);
+	EXPECT_FALSE(summary.split_rhat.has_value());
+	EXPECT_FALSE(summary.effective_sample_size.has_value());
+}
+
+TEST(Diagnostics, constant_and_very_short_series_have_no_rhat_and_no_ess) {
+	const std::vector<std::vector<double>> series{
+	    std::vector<double>(100, 3.0), {1.0}, {1.0, 2.0}, {1.0, 2.0, 3.0}};
+	for (const auto &values : series) {
+		const auto summary = diagnostics::summarize(values, TKind::field_count, TPhase::sampling);
+		EXPECT_FALSE(summary.split_rhat.has_value());
+		EXPECT_FALSE(summary.effective_sample_size.has_value());
+		EXPECT_FALSE(summary.still_drifting);
+		EXPECT_FALSE(summary.too_few_draws);
+	}
+}
+
+TEST(Diagnostics, a_tied_series_has_no_nan) {
+	// Every value is tied, and the middle one of the odd length is the only one that differs.
+	const std::vector<double> middle{1.0, 1.0, 2.0, 1.0, 1.0};
+	const std::vector<double> alternating{1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 2.0};
+	// Each half is constant, so the halves disagree without any spread inside them.
+	const std::vector<double> step{1.0, 1.0, 1.0, 2.0, 2.0, 2.0};
+	for (const auto &values : {middle, alternating, step}) {
+		const auto summary = diagnostics::summarize(values, TKind::field_count, TPhase::sampling);
+		EXPECT_FALSE(std::isnan(summary.split_rhat.value_or(0.0)));
+		EXPECT_FALSE(std::isnan(summary.effective_sample_size.value_or(0.0)));
+	}
+	EXPECT_TRUE(diagnostics::summarize(step, TKind::field_count, TPhase::sampling).still_drifting);
+}
+
+TEST(Diagnostics, too_few_draws_is_a_flag_of_sampling_only) {
+	const std::vector<double> values = ar1(0.0, 50, 5);
+	EXPECT_TRUE(sampled(values).too_few_draws);
+	EXPECT_FALSE(
+	    diagnostics::summarize(values, TKind::scalar_parameter, TPhase::burnin).too_few_draws);
+}
+
+TReport::TRow row_of(std::string name, const std::vector<double> &values,
+                     TKind kind = TKind::scalar_parameter) {
+	return {std::move(name), diagnostics::summarize(values, kind, TPhase::sampling), false};
+}
+
+TEST(Problems, a_report_without_flags_has_no_problem) {
+	const TReport report{.phase        = TPhase::sampling,
+	                     .burnin_round = 1,
+	                     .iterations   = 1000,
+	                     .rows         = {row_of("omega", ar1(0.0, 1000, 6))}};
+
+	EXPECT_TRUE(diagnostics::describe_problems(report).empty());
+	EXPECT_EQ(diagnostics::no_problem_sentence,
+	          "No sign of non-convergence in the monitored quantities");
+}
+
+TEST(Problems, each_problem_names_its_quantities_in_words) {
+	std::vector<double> trend = ar1(0.0, 1000, 7);
+	for (size_t i = 0; i < trend.size(); ++i) { trend[i] += 0.01 * static_cast<double>(i); }
+	std::vector<double> stuck(1001, 1.0);
+	stuck[500] = 2.0;
+	const TReport report{.phase        = TPhase::sampling,
+	                     .burnin_round = 1,
+	                     .iterations   = 1000,
+	                     .rows = {row_of("field_ones", trend, TKind::field_count),
+	                              row_of("leaf_pairs_bucket2", trend, TKind::field_count),
+	                              row_of("epsilon", stuck), row_of("contamination_proba", stuck)}};
+
+	const auto problems = diagnostics::describe_problems(report);
+
+	ASSERT_EQ(problems.size(), 3u);
+	EXPECT_EQ(problems[0].name, "Still drifting");
+	EXPECT_EQ(problems[0].quantities, "ones in field, both trees one");
+	EXPECT_EQ(problems[1].name, "Barely moving");
+	EXPECT_EQ(problems[1].quantities, "epsilon (0.2%), contamination (0.2%)");
+	EXPECT_EQ(problems[2].name, "Too few draws");
+	EXPECT_EQ(problems[2].quantities, "ones in field, both trees one");
 }
 
 /// A recorder over one parameter that reads 1, 2, 3, ... at successive iterations.
@@ -125,7 +269,7 @@ TEST(Recorder, the_file_has_a_row_per_report_and_monitored_quantity) {
 	TFakeParameter fixed{.updated = false, .held = 2.0};
 	{
 		TRecorder recorder(1, file.path());
-		recorder.monitor("field_ones", TKind::field_count, [] { return 4199876.0; });
+		recorder.monitor("field_ones", TKind::field_count, [] { return 4199876.0; }, true);
 		recorder.monitor_parameter("omega", &omega);
 		recorder.monitor_parameter("epsilon", &fixed);
 		recorder.record();
@@ -136,11 +280,13 @@ TEST(Recorder, the_file_has_a_row_per_report_and_monitored_quantity) {
 		recorder.finish();
 	}
 
-	EXPECT_EQ(file.content(), "phase\tburnin_round\titerations\tquantity\tmean\tsd\tmove_rate\n"
-	                          "burnin\t1\t2\tfield_ones\t4199876\t0\tNA\n"
-	                          "burnin\t1\t2\tomega\t0.25\t0\t0\n"
-	                          "sampling\tNA\t1\tfield_ones\t4199876\tNA\tNA\n"
-	                          "sampling\tNA\t1\tomega\t0.25\tNA\tNA\n");
+	const std::string header = "phase\tburnin_round\titerations\tquantity\tmean\tsd\tsplit_rhat\t"
+	                           "effective_sample_size\tmove_rate\tflags\n";
+	EXPECT_EQ(file.content(), header +
+	                              "burnin\t1\t2\tfield_ones\t4199876\t0\tNA\tNA\tNA\theld\n"
+	                              "burnin\t1\t2\tomega\t0.25\t0\tNA\tNA\t0\tbarely_moving\n"
+	                              "sampling\tNA\t1\tfield_ones\t4199876\tNA\tNA\tNA\tNA\theld\n"
+	                              "sampling\tNA\t1\tomega\t0.25\tNA\tNA\tNA\tNA\tnone\n");
 }
 
 } // namespace
