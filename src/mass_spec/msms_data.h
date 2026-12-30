@@ -111,6 +111,20 @@ public:
 
 	[[nodiscard]] bool empty() const { return _msms_data.empty(); }
 
+	[[nodiscard]] size_t number_of_runs() const {
+		size_t runs = 0;
+		for (const size_t s : _species_with_ms_data) { runs += _msms_data.at(s).size(); }
+		return runs;
+	}
+
+	[[nodiscard]] size_t number_of_features() const {
+		size_t features = 0;
+		for (const size_t s : _species_with_ms_data) {
+			for (const auto &run : _msms_data.at(s)) { features += run.number_of_features(); }
+		}
+		return features;
+	}
+
 	// --- the block update ---
 
 	/// This source's part in one block update (mass_spec/block_pass.h).

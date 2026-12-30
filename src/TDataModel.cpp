@@ -3,8 +3,10 @@
 //
 #include "TDataModel.h"
 #include "Types.h"
+#include "acol_commit.h"
 #include "cli.h"
 #include "coretools/Main/TParameters.h"
+#include "coretools/Main/TRandomGenerator.h"
 #include <cstddef>
 #include <string>
 #include <tuple>
@@ -33,6 +35,9 @@ TDataModel::TDataModel(std::vector<std::unique_ptr<TTree>> &trees, const TDataSo
       _contamination_proba(sources.contamination_proba),
 #endif
       _prefix(std::move(prefix)), _simulate(simulate),
+      _notifier({ProgramOptions::NTFY_SERVER, ProgramOptions::NTFY_TOPIC,
+	             ProgramOptions::RUN_NAME.empty() ? _prefix : ProgramOptions::RUN_NAME,
+	             ProgramOptions::RUN_ID}),
       // stattools runs the chain, so this reads the chain length as stattools does.
       _recorder(
           static_cast<size_t>(coretools::instances::parameters().get<double>("iterations", 100000)),
@@ -72,20 +77,37 @@ void TDataModel::initialize() {
 
 	for (auto &it : _markov_field_stattools_param) { it->initStorage(this, {0}); }
 
-	if (!_simulate) {
-		std::vector<std::string> tree_names;
-		std::vector<size_t> leaf_counts;
-		tree_names.reserve(_trees.size());
-		leaf_counts.reserve(_trees.size());
-		for (const auto &tree : _trees) {
-			tree_names.push_back(tree->get_tree_name());
-			leaf_counts.push_back(tree->get_number_of_leaves());
-		}
-		const auto n_iter   = coretools::instances::parameters().get<size_t>("iterations", 100000);
-		const auto n_burnin = coretools::instances::parameters().get<size_t>("numBurnin", 10);
-		const auto n_burnin_iter = coretools::instances::parameters().get<size_t>("burnin", 1000);
-		_notifier.notify_start(tree_names, leaf_counts, n_iter, n_burnin, n_burnin_iter);
+	if (!_simulate) { _notifier.send(report::started(_run_facts())); }
+}
+
+report::TRunFacts TDataModel::_run_facts() const {
+	report::TRunFacts run;
+	run.name = _notifier.run_name();
+	for (const auto &tree : _trees) {
+		run.trees.push_back({tree->get_tree_name(), tree->get_number_of_leaves()});
 	}
+#ifdef USE_LOTUS
+	run.data_sources.emplace_back("LOTUS");
+#endif
+#ifdef USE_SIMPLE_ERROR_MODEL
+	run.data_sources.emplace_back("simple error model");
+#endif
+#ifdef USE_MS_DATA
+	run.data_sources.emplace_back("mass spec");
+	run.mass_spec =
+	    report::TMassSpecFacts{_msms_data.number_of_runs(), _msms_data.number_of_features(),
+		                       ProgramOptions::MS_OUTSIDE_RATE, ProgramOptions::MS_UNKNOWN_RATE};
+#endif
+	// stattools has read these three and stored the default of each one not given, so they are
+	// the numbers the chain runs. It reads them as doubles, to allow for '1e4'.
+	const auto &parameters = coretools::instances::parameters();
+	run.iterations         = static_cast<size_t>(parameters.get<double>("iterations"));
+	run.burnin_rounds      = static_cast<size_t>(parameters.get<double>("numBurnin"));
+	run.burnin_iterations  = static_cast<size_t>(parameters.get<double>("burnin"));
+	run.threads            = ProgramOptions::NUMBER_OF_THREADS;
+	run.seed               = coretools::instances::randomGenerator().getSeed();
+	run.commit             = ACOL_COMMIT;
+	return run;
 }
 
 void TDataModel::guessInitialValues() {
@@ -295,7 +317,8 @@ void TDataModel::burninHasFinished() {
 void TDataModel::oneBurninHasFinished() {
 	_markov_field.oneBurninHasFinished();
 	if (const auto *report = _recorder.end_burnin_round()) {
-		const auto total_rounds = coretools::instances::parameters().get<size_t>("numBurnin", 10);
+		const auto total_rounds =
+		    static_cast<size_t>(coretools::instances::parameters().get<double>("numBurnin"));
 		_notifier.notify_burnin_round(total_rounds, *report);
 	}
 }

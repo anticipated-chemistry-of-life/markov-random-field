@@ -150,6 +150,9 @@ private:
 
 	void _simulateUnderPrior(Storage *) override;
 
+	/// What the start message reports about this run.
+	[[nodiscard]] report::TRunFacts _run_facts() const;
+
 	/// Names every monitored quantity of this build to the recorder.
 	void _monitor_quantities();
 

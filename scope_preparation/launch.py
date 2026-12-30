@@ -4,6 +4,7 @@ import fcntl
 import itertools
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 from scope_preparation import settings
@@ -86,6 +87,20 @@ def _build(preset: str) -> Path:
     return settings.REPOSITORY / "build" / preset / "acol"
 
 
+def _notification_options(inference: str, launch: str) -> dict[str, str]:
+    """The options that make `acol` notify the topic. Without a topic there are none."""
+    topic = settings.ntfy_topic()
+    if topic is None:
+        return {}
+    return {
+        "ntfy_topic": topic,
+        "ntfy_server": settings.ntfy_server(),
+        "run_name": f"{inference} / {launch}",
+        # Keeps the notifications of two launches on one topic apart.
+        "run_id": uuid.uuid4().hex,
+    }
+
+
 def acol_arguments(
     inference: str,
     launch_directory: Path,
@@ -117,6 +132,7 @@ def acol_arguments(
         # Without these two, `acol` takes every core and draws its own seed.
         "numThreads": threads,
         "fixedSeed": seed,
+        **_notification_options(inference, launch_directory.name),
     }
     arguments = ["infer"]
     for name, value in options.items():

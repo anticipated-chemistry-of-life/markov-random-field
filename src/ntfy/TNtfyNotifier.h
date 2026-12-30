@@ -1,28 +1,42 @@
 #pragma once
 
 #include "diagnostics/TRecorder.h"
+#include "report.h"
 #include <string>
 #include <vector>
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 
+/// Where the notifications go, and under which name.
+struct TNtfySettings {
+	/// The address of the ntfy server, as scheme://host[:port].
+	std::string server;
+	/// Empty: the run sends nothing.
+	std::string topic;
+	/// Starts every title.
+	std::string run_name;
+	/// Starts every sequence id, so that two runs on one topic keep separate notifications.
+	/// Empty: the notifier draws one.
+	std::string run_id;
+};
+
 class TNtfyNotifier {
 private:
-	std::string _topic;
+	TNtfySettings _settings;
 
-	void _send(const std::string &title, const std::string &message, int priority = 3,
-	           const std::string &tag = "") const;
+	void _send_report(std::string_view phase, const diagnostics::TReport &report, int priority,
+	                  const std::string &tag) const;
 
 	/// Body shared by the three parameter notifications: one line per monitored quantity.
 	[[nodiscard]] static std::string _format_param_stats(const diagnostics::TReport &report);
 
 public:
-	TNtfyNotifier();
+	explicit TNtfyNotifier(TNtfySettings settings);
 
-	[[nodiscard]] std::string get_topic_url() const;
+	[[nodiscard]] const std::string &run_name() const { return _settings.run_name; }
 
-	void notify_start(const std::vector<std::string> &tree_names,
-	                  const std::vector<size_t> &leaf_counts, size_t n_iterations, size_t n_burnin,
-	                  size_t n_burnin_iters) const;
+	/// Sends `message`, and does nothing without a topic. A send that fails or that the server
+	/// rejects is logged as a warning. It is not retried, and it never throws.
+	void send(const report::TMessage &message) const;
 
 	void notify_burnin_round(size_t total_rounds, const diagnostics::TReport &report) const;
 

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -45,6 +46,9 @@ def launch(tmp_path):
         "ACOL_INFERENCES_DIR": str(inferences),
         "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
         "FAKE_PIXI_LOG": str(log),
+        # None unsets a variable that the shell of the person running the tests may have.
+        "ACOL_NTFY_TOPIC": None,
+        "ACOL_NTFY_SERVER": None,
     }
 
     def run(*arguments: str, **fake):
@@ -262,3 +266,39 @@ def test_a_failing_build_leaves_the_launch_name_free(launch):
     assert result.exit_code != 0
     assert len(launch.calls()) == 1
     assert not (launch.launches / "pilot").exists()
+
+
+NOTIFICATION_OPTIONS = {"--ntfy_topic", "--ntfy_server", "--run_name", "--run_id"}
+
+
+def test_without_a_topic_acol_gets_no_notification_option(launch):
+    result = launch("rosaceae", "--launch", "pilot", ACOL_NTFY_SERVER="http://127.0.0.1:1")
+
+    assert result.exit_code == 0, result.output
+    assert NOTIFICATION_OPTIONS.isdisjoint(_options(launch.calls()[-1]))
+
+
+def test_with_a_topic_acol_gets_it_with_the_name_and_an_id_of_the_launch(launch):
+    first = launch("rosaceae", "--launch", "tau-0.1", ACOL_NTFY_TOPIC="my-topic")
+    second = launch("rosaceae", "--launch", "tau-0.2", ACOL_NTFY_TOPIC="my-topic")
+
+    assert (first.exit_code, second.exit_code) == (0, 0), second.output
+    one, two = [_options(call) for call in launch.calls() if "infer" in call]
+    assert one["--ntfy_topic"] == "my-topic"
+    assert one["--ntfy_server"] == "https://ntfy.sh"
+    assert one["--run_name"] == "rosaceae / tau-0.1"
+    assert two["--run_name"] == "rosaceae / tau-0.2"
+    # `acol` takes 1 to 48 of these characters.
+    assert re.fullmatch(r"[-_A-Za-z0-9]{1,48}", one["--run_id"])
+    assert one["--run_id"] != two["--run_id"]
+
+
+def test_the_ntfy_server_can_be_overridden(launch):
+    result = launch(
+        "rosaceae",
+        ACOL_NTFY_TOPIC="my-topic",
+        ACOL_NTFY_SERVER="http://127.0.0.1:8080",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert _options(launch.calls()[-1])["--ntfy_server"] == "http://127.0.0.1:8080"

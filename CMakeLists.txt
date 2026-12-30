@@ -220,6 +220,17 @@ if(DEFINED ENV{CONDA_PREFIX})
   message(STATUS "acol runtime search path: ${ACOL_ENV_RPATH_DIRS}")
 endif()
 
+# The commit of this tree, for the start notification. coretools reports its own commit. The
+# header is generated at every build and rewritten only when the commit changes.
+add_custom_target(
+  acol_commit
+  COMMAND
+    ${CMAKE_COMMAND} "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+    "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/acol_commit.h" -P
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/commit.cmake"
+  BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/acol_commit.h"
+  VERBATIM)
+
 # Everything src/**.cpp needs, regardless of which binary it ends up in. The
 # unit tests recompile src/ rather than linking a shared object library because
 # they add CHECK_INTERVALS, which changes the coretools headers the sources are
@@ -227,7 +238,9 @@ endif()
 function(acol_add_common_sources target)
   target_sources(${target} PRIVATE ${ACOL_SOURCES} ${ACOL_HEADERS})
   target_include_directories(${target}
-                             PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+                             PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                                     "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  add_dependencies(${target} acol_commit)
   target_link_libraries(
     ${target} PRIVATE coretools stattools OpenSSL::SSL OpenSSL::Crypto
                       nlohmann_json::nlohmann_json stduuid)
