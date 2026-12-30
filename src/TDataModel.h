@@ -141,6 +141,9 @@ private:
 
 	void _simulateUnderPrior(Storage *) override;
 
+	/// What the start message reports about this run.
+	[[nodiscard]] report::TRunFacts _run_facts() const;
+
 	/// Everything the ntfy notifications report, collected once for all three hooks. Which entries
 	/// exist depends on the compiled-in sources; a build without LOTUS reports no gamma at all.
 	/// TNotifierStats itself lives in data_sources/data_source.h, so DataSource::contribute_stats

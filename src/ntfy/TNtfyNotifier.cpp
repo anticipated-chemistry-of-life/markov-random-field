@@ -11,50 +11,59 @@
 
 using json = nlohmann::json;
 
-TNtfyNotifier::TNtfyNotifier()
-    : _topic([] {
-	      std::random_device rd;
-	      auto seed = std::array<std::random_device::result_type, std::mt19937::state_size>{};
-	      std::generate(seed.begin(), seed.end(), std::ref(rd));
-	      std::seed_seq seq(seed.begin(), seed.end());
-	      std::mt19937 engine(seq);
-	      uuids::uuid_random_generator gen{engine};
-	      return uuids::to_string(gen());
-      }()) {
-	coretools::instances::logfile().list("ntfy.sh topic: ", get_topic_url());
+TNtfyNotifier::TNtfyNotifier(TNtfySettings settings) : _settings(std::move(settings)) {
+	if (_settings.topic.empty()) {
+		coretools::instances::logfile().list("No --ntfy_topic, so this run sends no notification.");
+		return;
+	}
+	while (_settings.server.ends_with('/')) { _settings.server.pop_back(); }
+	if (_settings.run_id.empty()) {
+		std::random_device rd;
+		auto seed = std::array<std::random_device::result_type, std::mt19937::state_size>{};
+		std::generate(seed.begin(), seed.end(), std::ref(rd));
+		std::seed_seq seq(seed.begin(), seed.end());
+		std::mt19937 engine(seq);
+		uuids::uuid_random_generator gen{engine};
+		_settings.run_id = uuids::to_string(gen());
+	}
+	coretools::instances::logfile().list("Sending notifications to ", _settings.server, "/",
+	                                     _settings.topic, " as run '", _settings.run_name, "' (id ",
+	                                     _settings.run_id, ").");
 }
 
-std::string TNtfyNotifier::get_topic_url() const { return "https://ntfy.sh/" + _topic; }
+void TNtfyNotifier::send(const report::TMessage &message) const {
+	if (_settings.topic.empty()) { return; }
 
-void TNtfyNotifier::_send(const std::string &title, const std::string &message, int priority,
-                          const std::string &tag) const {
-	json payload;
-	payload["topic"]    = _topic;
-	payload["title"]    = title;
-	payload["message"]  = message;
-	payload["priority"] = priority;
-	if (!tag.empty()) { payload["tags"] = json::array({tag}); }
-
+	// The chain must go on whatever happens here.
+	std::string failure;
 	try {
-		httplib::Client cli("https://ntfy.sh");
-		cli.set_connection_timeout(5);
-		cli.set_read_timeout(10);
-		cli.Post("/", payload.dump(), "application/json");
-	} catch (...) {
-		// silently ignore network errors — MCMC must not be interrupted
-	}
-}
+		json payload;
+		payload["topic"]    = _settings.topic;
+		payload["title"]    = message.title;
+		payload["message"]  = message.body;
+		payload["priority"] = message.priority;
+		if (!message.tags.empty()) { payload["tags"] = message.tags; }
+		if (message.markdown) { payload["markdown"] = true; }
+		if (!message.sequence.empty()) {
+			payload["sequence_id"] = _settings.run_id + "-" + message.sequence;
+		}
 
-void TNtfyNotifier::notify_start(const std::vector<std::string> &tree_names,
-                                 const std::vector<size_t> &leaf_counts, size_t n_iterations,
-                                 size_t n_burnin, size_t n_burnin_iters) const {
-	std::string msg;
-	for (size_t i = 0; i < tree_names.size(); ++i) {
-		msg += tree_names[i] + ": " + std::to_string(leaf_counts[i]) + " leaves\n";
+		httplib::Client client(_settings.server);
+		client.set_connection_timeout(5);
+		client.set_read_timeout(10);
+		const auto result = client.Post("/", payload.dump(), "application/json");
+		if (!result) {
+			failure = httplib::to_string(result.error());
+		} else if (result->status < 200 || result->status >= 300) {
+			failure = "HTTP status " + std::to_string(result->status);
+		}
+	} catch (const std::exception &error) { failure = error.what(); }
+
+	if (!failure.empty()) {
+		coretools::instances::logfile().warning("Notification '", message.title,
+		                                        "' was not delivered to ", _settings.server, ": ",
+		                                        failure);
 	}
-	msg += std::to_string(n_burnin) + " burnins x " + std::to_string(n_burnin_iters) + " iters\n";
-	msg += "MCMC: " + std::to_string(n_iterations) + " iterations";
-	_send("ACOL run started", msg, 3, "rocket");
 }
 
 std::string TNtfyNotifier::_format_param_stats(const std::vector<std::string> &dim_names,
@@ -74,24 +83,36 @@ std::string TNtfyNotifier::_format_param_stats(const std::vector<std::string> &d
 	return msg.str();
 }
 
+void TNtfyNotifier::_send_parameters(std::string_view phase,
+                                     const std::vector<std::string> &dim_names,
+                                     const std::vector<ParamStats> &gamma_stats,
+                                     const std::vector<NamedStats> &scalar_stats, int priority,
+                                     const std::string &tag) const {
+	report::TMessage message;
+	message.title    = report::title(_settings.run_name, phase);
+	message.body     = _format_param_stats(dim_names, gamma_stats, scalar_stats);
+	message.priority = priority;
+	message.tags     = {tag};
+	send(message);
+}
+
 void TNtfyNotifier::notify_burnin_round(size_t round, size_t total_rounds,
                                         const std::vector<std::string> &dim_names,
                                         const std::vector<ParamStats> &gamma_stats,
                                         const std::vector<NamedStats> &scalar_stats) const {
-	std::string title =
-	    "Burnin " + std::to_string(round) + "/" + std::to_string(total_rounds) + " finished";
-	_send(title, _format_param_stats(dim_names, gamma_stats, scalar_stats), 2, "white_check_mark");
+	_send_parameters("burn-in " + std::to_string(round) + "/" + std::to_string(total_rounds),
+	                 dim_names, gamma_stats, scalar_stats, 2, "white_check_mark");
 }
 
 void TNtfyNotifier::notify_burnin_finished(const std::vector<std::string> &dim_names,
                                            const std::vector<ParamStats> &gamma_stats,
                                            const std::vector<NamedStats> &scalar_stats) const {
-	_send("Burnin finished", _format_param_stats(dim_names, gamma_stats, scalar_stats), 2,
-	      "white_check_mark");
+	_send_parameters("burn-in finished", dim_names, gamma_stats, scalar_stats, 2,
+	                 "white_check_mark");
 }
 
 void TNtfyNotifier::notify_mcmc_finished(const std::vector<std::string> &dim_names,
                                          const std::vector<ParamStats> &gamma_stats,
                                          const std::vector<NamedStats> &scalar_stats) const {
-	_send("MCMC finished", _format_param_stats(dim_names, gamma_stats, scalar_stats), 4, "tada");
+	_send_parameters("finished", dim_names, gamma_stats, scalar_stats, 4, "tada");
 }

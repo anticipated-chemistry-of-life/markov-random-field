@@ -281,6 +281,33 @@ time names it.
 [model_validation/README.md](model_validation/README.md#inputs-for-real-data) says how to choose τ
 and where the priors come from.
 
+### Notifications
+
+A chain can report to [ntfy](https://ntfy.sh), which you follow in its Android app or web app. Set
+the topic once and subscribe to it once:
+
+```bash
+export ACOL_NTFY_TOPIC=acol-7f3kq9w2m5xd
+pixi run launch rosaceae --tau 0.1 --launch tau-0.1
+```
+
+Without a topic, a run sends nothing. **Anyone who knows the topic can read the messages** on the
+public server, so choose a name that is hard to guess. A topic is 1 to 64 letters, digits, `-` or
+`_`. It also appears in `launch.json`, in `acol.parameters` and in the log of the run, so do not
+commit those files.
+
+Each title starts with the run name, `rosaceae / tau-0.1` for the launch above. The messages are:
+
+- a start message, with the size of the trees, the data, the chain length, the seed and the commit,
+- the means of the parameters after each burn-in round, after the burn-in and at the end.
+
+A message that does not arrive is logged as a warning, and the chain goes on.
+`ACOL_NTFY_SERVER` replaces `https://ntfy.sh` with another server.
+
+A run outside `launch` takes `--ntfy_topic`, and optionally `--ntfy_server`, `--run_name` (default:
+the output prefix) and `--run_id` (default: a new one), which keeps the notifications of two runs
+apart.
+
 ### Annotating the posterior
 
 ```bash

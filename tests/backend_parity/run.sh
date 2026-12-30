@@ -23,8 +23,8 @@
 #   infer    -> the parameter traces, the field and node-state traces, the joint density and
 #               the posterior field.
 #
-# Only `*.log` is left out: it carries a fresh ntfy topic UUID and wall-clock timings, so it
-# differs between two runs of the *same* binary.
+# Only `*.log` is left out: it carries wall-clock timings, so it differs between two runs of the
+# *same* binary.
 #
 # Usage:  pixi run parity        (or: bash tests/backend_parity/run.sh, inside `pixi shell`)
 #

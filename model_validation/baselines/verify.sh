@@ -10,8 +10,8 @@
 # scenario -- the scenario is generated, so changing the harness that generates it
 # invalidates it too. See README.md.
 #
-# acol.log is excluded: it carries a per-run ntfy topic UUID and wall-clock
-# timings, neither of which say anything about the model.
+# acol.log is excluded: it carries wall-clock timings, which say nothing about
+# the model.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$SCRIPT_DIR/../.."

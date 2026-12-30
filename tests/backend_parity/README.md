@@ -60,8 +60,8 @@ a divergence to show, and small enough to run on every push.
 
 ## What it compares
 
-Every file the runs write, except `*.log` -- which carries a fresh ntfy topic UUID and wall-clock
-timings, and so differs between two runs of the *same* binary.
+Every file the runs write, except `*.log` -- which carries wall-clock timings, and so differs
+between two runs of the *same* binary.
 
 - `simulate` writes the field and both node states in full, the LOTUS and simple-error data
   drawn from them, the six link counters and the joint density of the one draw it takes. There are

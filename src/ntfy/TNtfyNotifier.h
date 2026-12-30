@@ -1,8 +1,22 @@
 #pragma once
 
+#include "report.h"
 #include <string>
 #include <vector>
 #define CPPHTTPLIB_OPENSSL_SUPPORT
+
+/// Where the notifications go, and under which name.
+struct TNtfySettings {
+	/// The address of the ntfy server, as scheme://host[:port].
+	std::string server;
+	/// Empty: the run sends nothing.
+	std::string topic;
+	/// Starts every title.
+	std::string run_name;
+	/// Starts every sequence id, so that two runs on one topic keep separate notifications.
+	/// Empty: the notifier draws one.
+	std::string run_id;
+};
 
 class TNtfyNotifier {
 public:
@@ -21,10 +35,12 @@ public:
 	};
 
 private:
-	std::string _topic;
+	TNtfySettings _settings;
 
-	void _send(const std::string &title, const std::string &message, int priority = 3,
-	           const std::string &tag = "") const;
+	void _send_parameters(std::string_view phase, const std::vector<std::string> &dim_names,
+	                      const std::vector<ParamStats> &gamma_stats,
+	                      const std::vector<NamedStats> &scalar_stats, int priority,
+	                      const std::string &tag) const;
 
 	/// Body shared by the three parameter notifications: one line per tree of gamma,
 	/// then one line per scalar. Empty vectors simply produce no lines, which is what a build
@@ -35,13 +51,13 @@ private:
 	                    const std::vector<NamedStats> &scalar_stats);
 
 public:
-	TNtfyNotifier();
+	explicit TNtfyNotifier(TNtfySettings settings);
 
-	[[nodiscard]] std::string get_topic_url() const;
+	[[nodiscard]] const std::string &run_name() const { return _settings.run_name; }
 
-	void notify_start(const std::vector<std::string> &tree_names,
-	                  const std::vector<size_t> &leaf_counts, size_t n_iterations, size_t n_burnin,
-	                  size_t n_burnin_iters) const;
+	/// Sends `message`, and does nothing without a topic. A send that fails or that the server
+	/// rejects is logged as a warning. It is not retried, and it never throws.
+	void send(const report::TMessage &message) const;
 
 	void notify_burnin_round(size_t round, size_t total_rounds,
 	                         const std::vector<std::string> &dim_names,
