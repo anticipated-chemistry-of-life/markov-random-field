@@ -22,7 +22,8 @@ struct TReport {
 		std::string name;
 		TSummary summary;
 		/// The run holds what the quantity counts, so it is constant.
-		bool held = false;
+		bool held  = false;
+		TKind kind = TKind::scalar_parameter;
 	};
 
 	TPhase phase        = TPhase::burnin;

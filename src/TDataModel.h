@@ -43,6 +43,7 @@
 #include "simple_error_model/TSimpleErrorModel.h"
 #include "stattools/Priors/TBaseLikelihoodPrior.h"
 #include "tree/TTree.h"
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -140,6 +141,16 @@ private:
 	// the monitored quantities of every iteration, and the reports read from them
 	diagnostics::TRecorder _recorder;
 
+	// The timing of the reports. It goes in messages only, never in the diagnostics file.
+	// A lap runs from one report to the next.
+	std::chrono::steady_clock::time_point _lap_start;
+	std::chrono::duration<double> _latest_report_interval{0.0};
+	double _seconds_per_iteration        = 0.0;
+	size_t _reported_sampling_iterations = 0;
+
+	// The report of every sampling iteration, held until the outputs are closed.
+	diagnostics::TReport _final_report;
+
 	// the parameters of the prior on log nu, one per tree; here to be monitored
 	const TParamsMeanLogNu &_mean_log_nu;
 	const TParamsVarLogNu &_var_log_nu;
@@ -152,6 +163,12 @@ private:
 
 	/// What the start message reports about this run.
 	[[nodiscard]] report::TRunFacts _run_facts() const;
+
+	/// Ends the lap of the latest report, which covered `iterations` new iterations.
+	void _end_lap(size_t iterations);
+
+	/// How long the chain is, as stattools runs it.
+	[[nodiscard]] static report::TChainLength _chain_length();
 
 	/// Names every monitored quantity of this build to the recorder.
 	void _monitor_quantities();
@@ -174,6 +191,15 @@ public:
 	void burninHasFinished() override;
 	void oneBurninHasFinished() override;
 	void MCMCHasFinished() override;
+
+	/// What the finished message needs once the model is gone. It can only be sent then, because
+	/// the output files are closed when the model is destroyed.
+	struct TFinished {
+		TNtfyNotifier notifier;
+		diagnostics::TReport report;
+	};
+	/// Call once, after the chain has run.
+	[[nodiscard]] TFinished take_finished() { return {_notifier, std::move(_final_report)}; }
 
 	/// Sum of the log-likelihoods of every compiled-in data source. They are independent terms over
 	/// the same Y, so they simply add.

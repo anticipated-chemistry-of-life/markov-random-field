@@ -5,9 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <uuid.h>
 
-#include <iomanip>
 #include <random>
-#include <sstream>
 
 using json = nlohmann::json;
 
@@ -64,40 +62,4 @@ void TNtfyNotifier::send(const report::TMessage &message) const {
 		                                        "' was not delivered to ", _settings.server, ": ",
 		                                        failure);
 	}
-}
-
-std::string TNtfyNotifier::_format_param_stats(const diagnostics::TReport &report) {
-	std::ostringstream msg;
-	msg << std::setprecision(6);
-	for (const auto &row : report.rows) {
-		msg << row.name << ": mean=" << row.summary.mean;
-		if (row.summary.sd) { msg << " sd=" << *row.summary.sd; }
-		msg << "\n";
-	}
-	return msg.str();
-}
-
-void TNtfyNotifier::_send_report(std::string_view phase, const diagnostics::TReport &report,
-                                 int priority, const std::string &tag) const {
-	report::TMessage message;
-	message.title    = report::title(_settings.run_name, phase);
-	message.body     = _format_param_stats(report);
-	message.priority = priority;
-	message.tags     = {tag};
-	send(message);
-}
-
-void TNtfyNotifier::notify_burnin_round(size_t total_rounds,
-                                        const diagnostics::TReport &report) const {
-	_send_report("burn-in " + std::to_string(report.burnin_round) + "/" +
-	                 std::to_string(total_rounds),
-	             report, 2, "white_check_mark");
-}
-
-void TNtfyNotifier::notify_burnin_finished(const diagnostics::TReport &report) const {
-	_send_report("burn-in finished", report, 2, "white_check_mark");
-}
-
-void TNtfyNotifier::notify_mcmc_finished(const diagnostics::TReport &report) const {
-	_send_report("finished", report, 4, "tada");
 }

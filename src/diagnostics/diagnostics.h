@@ -5,8 +5,10 @@
 //
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace diagnostics {
 
@@ -21,6 +23,8 @@ inline constexpr double min_move_rate             = 0.05;
 inline constexpr double max_split_rhat            = 1.05;
 /// An effective sample size below this flags a sampling stretch as too few draws.
 inline constexpr double min_effective_sample_size = 100.0;
+/// The number of points of a trend.
+inline constexpr size_t trend_points              = 8;
 
 struct TSummary {
 	double mean = 0.0;
@@ -32,6 +36,9 @@ struct TSummary {
 	std::optional<double> effective_sample_size;
 	/// The fraction of the steps between neighbouring values at which the value changed.
 	std::optional<double> move_rate;
+	/// The means of consecutive blocks of the stretch, in chain order: `trend_points` of them, or
+	/// one per value of a shorter stretch. One value has no trend.
+	std::vector<double> trend;
 
 	// The flags. A barely moving quantity has neither split R-hat nor effective sample size.
 	bool barely_moving  = false;
