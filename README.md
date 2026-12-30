@@ -357,7 +357,8 @@ Each title starts with the run name, `rosaceae / tau-0.1` for the launch above. 
 The start message gives the size of the trees, the data, the chain length, the seed and the commit.
 Each other message names the flagged quantities first, then the time left, from the speed of the
 latest burn-in round or tenth of sampling. The finished message gives the total duration and the
-output directory instead. Two tables follow:
+output directory instead. With `--iterations 0`, it says that no sampling iteration was run, and has no
+table. Else two tables follow:
 
 - the trend of each monitored quantity over the iterations of the report, with its split R-hat (R̂),
   effective sample size (ESS) and move rate. `–` marks a value that was not computed, and `held` a

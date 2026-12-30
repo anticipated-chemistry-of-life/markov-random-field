@@ -195,7 +195,9 @@ TMessage report_message(std::string_view run_name, std::string_view phase,
 		message.body += fmt::format("**{}:** {}\n\n", problem.name, problem.quantities);
 	}
 	if (report.rows.empty()) {
-		message.body += "No monitored quantity was recorded\n\n";
+		// Every build monitors the field, so only a stretch without iterations has no row. The
+		// finished message of `--iterations 0` is the one report of such a stretch.
+		message.body += "No sampling iteration was run\n\n";
 	} else if (problems.empty()) {
 		message.body += fmt::format("{}\n\n", diagnostics::no_problem_sentence);
 	}
