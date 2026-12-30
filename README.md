@@ -380,12 +380,14 @@ alone counts as a crash. A bare `acol infer` sends no crash alert.
 
 **Went silent** tells you that the machine died or lost its network. ntfy holds it as a scheduled
 message. Each routine report and the burn-in finished report schedule it again, three times the
-latest report interval ahead, but at least 10 seconds and at most 3 days. After the last burn-in
+latest report interval ahead, but at least 10 seconds and at most 3 days. ntfy.sh needs a moment to
+store a scheduled message, so reports closer than 3 seconds do not all schedule it: a later
+iteration schedules the latest one. The chain never waits for this. After the last burn-in
 round, the next report is a tenth of sampling. That alert therefore waits three times the longer of
 the latest interval and the expected time of that tenth. A run that finishes cancels the alert, and
 the crash alert replaces it. Stopping a launch cancels it. A bare `acol infer` that is
-stopped or crashes leaves it, so it arrives. There is no alert before the first report. ntfy.sh
-needs a moment to store a scheduled message, so a cancellation can wait 3 seconds.
+stopped or crashes leaves it, so it arrives. There is no alert before the first report. For the same
+reason, a cancellation can wait 3 seconds.
 
 A message that does not arrive is logged as a warning, and changes neither the chain nor the exit
 status of `launch`. `ACOL_NTFY_SERVER` replaces `https://ntfy.sh` with another server.

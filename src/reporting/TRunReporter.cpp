@@ -37,6 +37,7 @@ void TRunReporter::_send_routine(const diagnostics::TReport &report) {
 }
 
 void TRunReporter::iteration_finished() {
+	_notifier.send_held_alert();
 	if (const auto *report = _recorder.record()) {
 		_end_lap(report->iterations - _reported_sampling_iterations);
 		_reported_sampling_iterations = report->iterations;
