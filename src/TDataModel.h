@@ -6,7 +6,7 @@
 // likelihood term over the same Y, and satisfies the DataSource concept in
 // data_sources/data_source.h; ACOL_DATA_SOURCES(X) there lists whichever are compiled in and
 // drives six of this class's per-source sites (initialize, guess_initial_values, the likelihood
-// sum, notifier-stats collection, simulate + write, the accessor pair) from that one list.
+// sum, monitored quantities, simulate + write, the accessor pair) from that one list.
 //
 // Mass spectrometry (USE_MS_DATA, TMSMSData) does not satisfy DataSource. It carries latent state
 // of its own, the assignments. So this class wires it by hand. It still takes part in the block
@@ -38,7 +38,7 @@
 #include "field/TBlockData.h"
 #include "lotus/TLotus.h"
 #include "mass_spec/msms_data.h"
-#include "ntfy/TNtfyNotifier.h"
+#include "reporting/TRunReporter.h"
 #include "simple_error_model/TSimpleErrorModel.h"
 #include "stattools/Priors/TBaseLikelihoodPrior.h"
 #include "tree/TTree.h"
@@ -62,6 +62,11 @@ struct TDataSources {
 	TMSMSData::TypeParamContamination *contamination_proba = nullptr;
 #endif
 };
+
+using TParamsMeanLogNu =
+    std::vector<std::unique_ptr<stattools::TParameter<SpecMeanLogNu, PriorOnLogNu>>>;
+using TParamsVarLogNu =
+    std::vector<std::unique_ptr<stattools::TParameter<SpecVarLogNu, PriorOnLogNu>>>;
 
 class TDataModel : public stattools::prior::TBaseLikelihoodPrior<stattools::TObservationBase,
                                                                  TypeDataObs, NumDimDataObs> {
@@ -128,12 +133,12 @@ private:
 	// simulate or infer?
 	bool _simulate = false;
 
-	// notifications
-	TNtfyNotifier _notifier;
+	// the diagnostics file and the notifications
+	TRunReporter _reporter;
 
-	// counts how many burnin rounds have finished (oneBurninHasFinished no longer
-	// receives the round number from stattools)
-	size_t _burnin_round = 0;
+	// the parameters of the prior on log nu, one per tree; here to be monitored
+	const TParamsMeanLogNu &_mean_log_nu;
+	const TParamsVarLogNu &_var_log_nu;
 
 	// monotonic counter of markov field updates (the update function registered via
 	// addFuncToUpdate is no longer passed the iteration number by stattools)
@@ -141,11 +146,11 @@ private:
 
 	void _simulateUnderPrior(Storage *) override;
 
-	/// Everything the ntfy notifications report, collected once for all three hooks. Which entries
-	/// exist depends on the compiled-in sources; a build without LOTUS reports no gamma at all.
-	/// TNotifierStats itself lives in data_sources/data_source.h, so DataSource::contribute_stats
-	/// can name it.
-	[[nodiscard]] TNotifierStats _collect_notifier_stats() const;
+	/// What the start message reports about the data and the build.
+	[[nodiscard]] report::TRunFacts _run_facts() const;
+
+	/// Names every monitored quantity of this build to the recorder.
+	void _monitor_quantities();
 
 public:
 	/// `omega` is the field's own parameter, not a data source's, so it is passed apart from
@@ -153,8 +158,9 @@ public:
 	/// inside it.
 	TDataModel(std::vector<std::unique_ptr<TTree>> &trees, const TDataSources &sources,
 	           TMarkovField::TypeParamErrorProbability *omega, size_t n_iterations,
-	           const MarkovFieldParams &markov_field_stattools_param, std::string prefix,
-	           bool simulate);
+	           const MarkovFieldParams &markov_field_stattools_param,
+	           const TParamsMeanLogNu &mean_log_nu, const TParamsVarLogNu &var_log_nu,
+	           std::string prefix, bool simulate);
 	~TDataModel() override = default;
 
 	[[nodiscard]] std::string name() const override;
@@ -164,6 +170,9 @@ public:
 	void burninHasFinished() override;
 	void oneBurninHasFinished() override;
 	void MCMCHasFinished() override;
+
+	/// Call once, after the chain has run.
+	[[nodiscard]] TRunReporter::TFinished take_finished() { return _reporter.take_finished(); }
 
 	/// Sum of the log-likelihoods of every compiled-in data source. They are independent terms over
 	/// the same Y, so they simply add.

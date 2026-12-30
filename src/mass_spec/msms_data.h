@@ -6,6 +6,7 @@
 #include "coretools/Containers/TView.h"
 #include "coretools/Main/TError.h"
 #include "coretools/algorithms.h"
+#include "diagnostics/TRecorder.h"
 #include "mass_spec/assignment_posterior.h"
 #include "mass_spec/block_pass.h"
 #include "mass_spec/filter_grid.h"
@@ -110,6 +111,20 @@ public:
 
 	[[nodiscard]] bool empty() const { return _msms_data.empty(); }
 
+	[[nodiscard]] size_t number_of_runs() const {
+		size_t runs = 0;
+		for (const size_t s : _species_with_ms_data) { runs += _msms_data.at(s).size(); }
+		return runs;
+	}
+
+	[[nodiscard]] size_t number_of_features() const {
+		size_t features = 0;
+		for (const size_t s : _species_with_ms_data) {
+			for (const auto &run : _msms_data.at(s)) { features += run.number_of_features(); }
+		}
+		return features;
+	}
+
 	// --- the block update ---
 
 	/// This source's part in one block update (mass_spec/block_pass.h).
@@ -187,6 +202,12 @@ public:
 
 	/// Forgets what was counted, as the burn-in ends, so that the posterior reports the chain.
 	void burnin_has_finished();
+
+	/// Names the contamination probability to the recorder. The filter probabilities are not
+	/// monitored.
+	void monitor(diagnostics::TRecorder &recorder) const {
+		recorder.monitor_parameter(_proba_contamination->name(), _proba_contamination);
+	}
 
 	/// Writes `<prefix>_assignment_posterior.txt`, unless `--write_assignment_posterior` is off.
 	void write_assignment_posterior(const std::string &prefix) const;

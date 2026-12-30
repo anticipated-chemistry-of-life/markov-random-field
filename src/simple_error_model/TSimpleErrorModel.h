@@ -107,10 +107,10 @@ public:
 	/// file, so it can be read straight back by load_from_file). Satisfies DataSource.
 	void write_simulated(const std::string &prefix) const;
 
-	// --- notifier stats ---
+	// --- monitored quantities ---
 
 	/// Satisfies DataSource.
-	void contribute_stats(TNotifierStats &stats) const;
+	void monitor(diagnostics::TRecorder &recorder) const;
 
 	// --- accessors ---
 

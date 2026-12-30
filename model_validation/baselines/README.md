@@ -78,8 +78,8 @@ every time; verified empirically, the entire species trace diverges from line 3
 onwards, while the pinned molecules side stays put.
 
 Single-threaded, two runs agree on every output file. `acol.log` is excluded from
-the manifest regardless: it carries a per-run ntfy topic UUID and wall-clock
-timings, neither of which say anything about the model.
+the manifest regardless: it carries wall-clock timings, which say nothing about
+the model.
 
 A consequence worth knowing outside this directory: **a multi-threaded acol
 `infer` run is not reproducible from its seed.** A `simulate` run is, at any

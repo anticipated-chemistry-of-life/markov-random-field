@@ -3,8 +3,11 @@
 #include "coretools/Main/TError.h"
 #include "coretools/Main/TParameters.h"
 #include "mass_spec/filter_grid.h"
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <iostream>
+#include <string>
 #include <string_view>
 
 class ProgramOptions {
@@ -114,6 +117,16 @@ public:
 
 	static inline size_t NUM_ITERATIONS = 20000;
 
+	/// The ntfy server, and the topic on it. An empty topic sends nothing.
+	static inline std::string NTFY_SERVER = "https://ntfy.sh";
+	static inline std::string NTFY_TOPIC;
+
+	/// The name that starts every notification title, empty for the output prefix.
+	static inline std::string RUN_NAME;
+
+	/// Starts the sequence id of every notification, empty to draw one.
+	static inline std::string RUN_ID;
+
 	static void parse() {
 
 		auto &params = coretools::instances::parameters();
@@ -214,7 +227,29 @@ public:
 
 		LOG_NU_C_INIT_SD = params.get<double>("log_nu_c_init_sd", LOG_NU_C_INIT_SD);
 
-		NUM_ITERATIONS = params.get<size_t>("iterations", NUM_ITERATIONS);
+		// stattools reads '--iterations' as a double, to allow for '1e4', so this does too.
+		NUM_ITERATIONS = params.exists("iterations")
+		                     ? static_cast<size_t>(params.get<double>("iterations"))
+		                     : params.get<size_t>("iterations", NUM_ITERATIONS);
+
+		// Read only when given: a default would be written to '<prefix>.parameters'.
+		if (params.exists("ntfy_server")) { NTFY_SERVER = params.get("ntfy_server"); }
+		if (params.exists("ntfy_topic")) { NTFY_TOPIC = params.get("ntfy_topic"); }
+		if (params.exists("run_name")) { RUN_NAME = params.get("run_name"); }
+		if (params.exists("run_id")) {
+			RUN_ID              = params.get("run_id");
+			// ntfy takes these characters in a sequence id, up to 64 of them. The limit of 48
+			// leaves room for the name of the notification after the run id.
+			const bool is_valid = !RUN_ID.empty() && RUN_ID.size() <= 48 &&
+			                      std::all_of(RUN_ID.begin(), RUN_ID.end(), [](unsigned char c) {
+				                      return std::isalnum(c) != 0 || c == '-' || c == '_';
+			                      });
+			if (!is_valid) {
+				throw coretools::TUserError("--run_id must be 1 to 48 letters, digits, '-' or "
+				                            "'_', but got '",
+				                            RUN_ID, "'.");
+			}
+		}
 
 		MS_PROBA_MOVE_TO_UNKNOWN =
 		    params.get<double>("ms_proba_move_to_unknown", MS_PROBA_MOVE_TO_UNKNOWN);
@@ -248,6 +283,14 @@ public:
 
 	static void printHelp() {
 		std::cout << "--numThreads                   Set the number of threads you want to use\n";
+		std::cout << "--ntfy_topic                   ntfy topic for the notifications. Without it, "
+		             "the run sends none\n";
+		std::cout << "--ntfy_server                  ntfy server, as scheme://host[:port]. Default "
+		             "https://ntfy.sh\n";
+		std::cout << "--run_name                     Name of this run in notification titles. "
+		             "Default: the output prefix\n";
+		std::cout << "--run_id                       Id that keeps the notifications of two runs "
+		             "apart: 1 to 48 letters, digits, '-' or '_'. Default: a new one\n";
 		std::cout << "--write_Y                      Write Y output\n";
 		std::cout << "--write_Y_trace                Write Y trace\n";
 		std::cout << "--write_Z                      Write Z output\n";

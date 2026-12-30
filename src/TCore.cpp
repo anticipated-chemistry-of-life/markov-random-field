@@ -10,7 +10,10 @@
 #include "cli.h"
 #include "constants.h"
 #include "stattools/MCMC/TMCMC.h"
+#include <chrono>
+#include <filesystem>
 #include <memory>
+#include <optional>
 
 using namespace coretools::instances;
 
@@ -130,7 +133,8 @@ TModel::TModel(size_t n_iterations, const std::string &prefix, bool simulate)
 
 	// create the likelihood box that owns the Markov field and all data sources
 	_data_model = std::make_unique<TDataModel>(_trees, sources, &_error_probability, n_iterations,
-	                                           _markov_field_stattools_param, _prefix, simulate);
+	                                           _markov_field_stattools_param, _mean_log_nu,
+	                                           _var_log_nu, _prefix, simulate);
 
 	// note: fixed prior parameters are now passed through the TParameterDefinition at
 	// construction time, because TNodeTyped's constructor immediately forwards them to the
@@ -152,7 +156,8 @@ TModel::TModel(size_t n_iterations, const std::string &prefix, bool simulate)
 TCore::TCore() { ProgramOptions::parse(); }
 
 void TCore::infer() {
-	_started = true;
+	_started         = true;
+	const auto start = std::chrono::steady_clock::now();
 
 	// read output prefix
 	std::string prefix;
@@ -170,11 +175,21 @@ void TCore::infer() {
 	stattools::TMCMC mcmc;
 	size_t n_iterations = ProgramOptions::NUM_ITERATIONS;
 
-	// build model
-	TModel model(n_iterations, prefix, false);
+	std::optional<TRunReporter::TFinished> finished;
+	{
+		// build model
+		TModel model(n_iterations, prefix, false);
 
-	// run MCMC
-	mcmc.runMCMC(prefix);
+		// run MCMC
+		mcmc.runMCMC(prefix);
+		finished = model.take_finished();
+	}
+
+	// Destroying the model has closed the last output files, so the run can be announced.
+	const std::chrono::duration<double> duration = std::chrono::steady_clock::now() - start;
+	const std::string directory =
+	    std::filesystem::absolute(prefix).parent_path().lexically_normal().string();
+	finished->send(duration.count(), directory);
 }
 
 void TCore::simulate() {

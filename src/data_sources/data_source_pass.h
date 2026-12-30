@@ -10,7 +10,7 @@
 // stattools.
 //
 // This is not `DataSource` (data_sources/data_source.h). That concept is a source's setup,
-// likelihood, simulation and notifier stats, and neither it nor ACOL_DATA_SOURCES knows about
+// likelihood, simulation and monitored quantities, and neither it nor ACOL_DATA_SOURCES knows about
 // passes. Mass spectrometry takes part in the block update without satisfying `DataSource`.
 //
 // The fold over every compiled-in pass is field/TBlockData.h, and the list of them is

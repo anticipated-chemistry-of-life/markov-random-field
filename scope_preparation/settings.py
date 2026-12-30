@@ -50,6 +50,19 @@ def inferences_dir() -> Path:
     ).absolute()
 
 
+def ntfy_topic() -> str | None:
+    """The topic of the notifications. `ACOL_NTFY_TOPIC` sets it, and None sends none.
+
+    Anyone who knows the topic can read the messages.
+    """
+    return os.environ.get("ACOL_NTFY_TOPIC") or None
+
+
+def ntfy_server() -> str:
+    """The ntfy server. `ACOL_NTFY_SERVER` replaces the public one."""
+    return os.environ.get("ACOL_NTFY_SERVER") or "https://ntfy.sh"
+
+
 def inference_dir(inference: str) -> Path:
     return inferences_dir() / inference
 

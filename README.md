@@ -281,6 +281,122 @@ time names it.
 [model_validation/README.md](model_validation/README.md#inputs-for-real-data) says how to choose τ
 and where the priors come from.
 
+### Convergence diagnostics
+
+Every `acol infer` run writes `<prefix>_diagnostics.tsv`, with a report after each burn-in round and
+after each tenth of the sampling iterations. A report has one row per **monitored quantity**: the
+scalar parameters that the run updates, the number of ones in the field (`field_ones`) and the
+number of leaf pairs in bucket 2 (`leaf_pairs_bucket2`). The log carries the same report.
+
+| Column | Meaning |
+| --- | --- |
+| `phase` | `burnin` or `sampling` |
+| `burnin_round` | the burn-in round, counted from 1; `NA` in a sampling report |
+| `iterations` | the number of iterations that the report covers |
+| `quantity` | the name of the monitored quantity |
+| `mean`, `sd` | over those iterations |
+| `split_rhat` | split R-hat |
+| `effective_sample_size` | effective sample size |
+| `move_rate` | move rate; `NA` for the two field quantities |
+| `flags` | the flags, separated by commas; `none` without a flag, `held` for a field quantity that the run holds |
+
+A burn-in report covers its own round only. A sampling report covers every iteration since the
+burn-in. A value that cannot be computed is `NA`. The file holds no timing, so identical chains
+write identical files. `simulate` does not write it.
+
+The three diagnostics judge how one quantity moves within one chain:
+
+- **Split R-hat** compares the first half of the stretch with the second half. It works on the ranks
+  of the values, so an extreme start cannot hide a trend. 1 means that the halves agree. It is `inf`
+  if the halves differ and neither half varies.
+- **Effective sample size** is the number of independent draws that the correlated values are worth.
+  It uses the estimator of the mixing analysis in `model_validation` (Geyer's initial monotone
+  sequence).
+- **Move rate** is the fraction of the iterations at which a scalar parameter changed its value. It
+  is not the acceptance rate of a proposal.
+
+| Flag | In the log | Rule | When |
+| --- | --- | --- | --- |
+| `barely_moving` | Barely moving | move rate below 5% | always; split R-hat and effective sample size are then `NA` and raise no flag |
+| `still_drifting` | Still drifting | split R-hat above 1.05 | always |
+| `too_few_draws` | Too few draws | effective sample size below 100 | sampling only |
+
+A stretch of fewer than four values, or a constant one, has no split R-hat and no effective sample
+size. `--Y.update false` holds `field_ones`, and `--Z.update false` holds `leaf_pairs_bucket2`. A
+held quantity is not flagged.
+
+A report without a flag says "No sign of non-convergence in the monitored quantities". This is not a
+proof of convergence: one chain can only show that it has not converged. The diagnostics also say
+nothing direct about the posterior of a single cell of the field.
+
+### Notifications
+
+A chain can report to [ntfy](https://ntfy.sh), which you follow in its Android app or web app. Set
+the topic once and subscribe to it once:
+
+```bash
+export ACOL_NTFY_TOPIC=acol-7f3kq9w2m5xd
+pixi run launch rosaceae --tau 0.1 --launch tau-0.1
+```
+
+Without a topic, a run sends nothing. **Anyone who knows the topic can read the messages** on the
+public server, so choose a name that is hard to guess. A topic is 1 to 64 letters, digits, `-` or
+`_`. It also appears in `launch.json`, in `acol.parameters` and in the log of the run, so do not
+commit those files.
+
+Each title starts with the run name, `rosaceae / tau-0.1` for the launch above. The messages are:
+
+| Message | When | Priority | Notification |
+| --- | --- | --- | --- |
+| Started | before the first iteration | default | its own |
+| Routine report | each burn-in round but the last; each tenth of sampling but the last | low | one per run, updated in place |
+| Burn-in finished | after the last round, in place of that round's report | default; high if anything is flagged | its own |
+| Finished | after the output files are written | default; high if anything is flagged | its own |
+| Went silent | no report for three report intervals | high | scheduled on the server |
+
+The start message gives the size of the trees, the data, the chain length, the seed and the commit.
+Each other message names the flagged quantities first, then the time left, from the speed of the
+latest burn-in round or tenth of sampling. The finished message gives the total duration and the
+output directory instead. With `--iterations 0`, it says that no sampling iteration was run, and has no
+table. Else two tables follow:
+
+- the trend of each monitored quantity over the iterations of the report, with its split R-hat (R̂),
+  effective sample size (ESS) and move rate. `–` marks a value that was not computed, and `held` a
+  quantity that the run holds.
+- its mean and sd.
+
+In the tables, `γ species` is the `gamma` of the species tree, and `μν species` and `vν species`
+are its `mean_log_nu` and `var_log_nu`.
+
+The Android app and the web app render the layout and update the routine report in place. The iOS
+app shows plain text and separate messages.
+
+If `acol` fails or is killed, for instance by a segmentation fault or for lack of memory,
+`launch` sends a high-priority alert, `rosaceae / tau-0.1 · crashed`. It gives the exit status or
+the signal, and the last `ERROR:` line at the end of the log, or else its last line, if there is a
+log. You stop a launch with Ctrl-C, by closing its terminal or with `kill` on `launch` (SIGHUP,
+SIGTERM). `launch` then ends the chain. A launch under `nohup` ignores SIGHUP and runs on. A stopped
+launch, a refused launch and a failed build send no message. A SIGHUP or SIGTERM that reaches `acol`
+alone counts as a crash. A bare `acol infer` sends no crash alert.
+
+**Went silent** tells you that the machine died or lost its network. ntfy holds it as a scheduled
+message. Each routine report and the burn-in finished report schedule it again, three times the
+latest report interval ahead, but at least 10 seconds and at most 3 days. ntfy.sh needs a moment to
+store a scheduled message, so reports closer than 3 seconds do not all schedule it: a later
+iteration schedules the latest one. The chain never waits for this. After the last burn-in
+round, the next report is a tenth of sampling. That alert therefore waits three times the longer of
+the latest interval and the expected time of that tenth. A run that finishes cancels the alert, and
+the crash alert replaces it. Stopping a launch cancels it. A bare `acol infer` that is
+stopped or crashes leaves it, so it arrives. There is no alert before the first report. For the same
+reason, a cancellation can wait 3 seconds.
+
+A message that does not arrive is logged as a warning, and changes neither the chain nor the exit
+status of `launch`. `ACOL_NTFY_SERVER` replaces `https://ntfy.sh` with another server.
+
+A run outside `launch` takes `--ntfy_topic`, and optionally `--ntfy_server`, `--run_name` (default:
+the output prefix) and `--run_id` (default: a new one), which keeps the notifications of two runs
+apart.
+
 ### Annotating the posterior
 
 ```bash

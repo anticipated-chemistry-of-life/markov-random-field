@@ -3,8 +3,10 @@
 //
 #include "TDataModel.h"
 #include "Types.h"
+#include "acol_commit.h"
 #include "cli.h"
 #include "coretools/Main/TParameters.h"
+#include "coretools/Main/TRandomGenerator.h"
 #include <cstddef>
 #include <string>
 #include <tuple>
@@ -14,8 +16,9 @@
 
 TDataModel::TDataModel(std::vector<std::unique_ptr<TTree>> &trees, const TDataSources &sources,
                        TMarkovField::TypeParamErrorProbability *omega, size_t n_iterations,
-                       const MarkovFieldParams &markov_field_stattools_param, std::string prefix,
-                       bool simulate)
+                       const MarkovFieldParams &markov_field_stattools_param,
+                       const TParamsMeanLogNu &mean_log_nu, const TParamsVarLogNu &var_log_nu,
+                       std::string prefix, bool simulate)
     : _trees(trees), _markov_field(n_iterations, trees, omega, prefix, simulate), _omega(omega),
       _markov_field_stattools_param(markov_field_stattools_param),
 #ifdef USE_LOTUS
@@ -31,7 +34,12 @@ TDataModel::TDataModel(std::vector<std::unique_ptr<TTree>> &trees, const TDataSo
       _mass_spec_filters(sources.mass_spec_filters),
       _contamination_proba(sources.contamination_proba),
 #endif
-      _prefix(std::move(prefix)), _simulate(simulate) {
+      _prefix(std::move(prefix)), _simulate(simulate),
+      _reporter({ProgramOptions::NTFY_SERVER, ProgramOptions::NTFY_TOPIC,
+	             ProgramOptions::RUN_NAME.empty() ? _prefix : ProgramOptions::RUN_NAME,
+	             ProgramOptions::RUN_ID},
+	            _prefix + "_diagnostics.tsv"),
+      _mean_log_nu(mean_log_nu), _var_log_nu(var_log_nu) {
 
 	// Tell stattools which parameters hang off this box. Only the compiled-in sources contribute.
 	std::vector<stattools::TNodeBase *> params;
@@ -66,20 +74,30 @@ void TDataModel::initialize() {
 
 	for (auto &it : _markov_field_stattools_param) { it->initStorage(this, {0}); }
 
-	if (!_simulate) {
-		std::vector<std::string> tree_names;
-		std::vector<size_t> leaf_counts;
-		tree_names.reserve(_trees.size());
-		leaf_counts.reserve(_trees.size());
-		for (const auto &tree : _trees) {
-			tree_names.push_back(tree->get_tree_name());
-			leaf_counts.push_back(tree->get_number_of_leaves());
-		}
-		const auto n_iter   = coretools::instances::parameters().get<size_t>("iterations", 100000);
-		const auto n_burnin = coretools::instances::parameters().get<size_t>("numBurnin", 10);
-		const auto n_burnin_iter = coretools::instances::parameters().get<size_t>("burnin", 1000);
-		_notifier.notify_start(tree_names, leaf_counts, n_iter, n_burnin, n_burnin_iter);
+	if (!_simulate) { _reporter.started(_run_facts()); }
+}
+
+report::TRunFacts TDataModel::_run_facts() const {
+	report::TRunFacts run;
+	for (const auto &tree : _trees) {
+		run.trees.push_back({tree->get_tree_name(), tree->get_number_of_leaves()});
 	}
+#ifdef USE_LOTUS
+	run.data_sources.emplace_back("LOTUS");
+#endif
+#ifdef USE_SIMPLE_ERROR_MODEL
+	run.data_sources.emplace_back("simple error model");
+#endif
+#ifdef USE_MS_DATA
+	run.data_sources.emplace_back("mass spec");
+	run.mass_spec =
+	    report::TMassSpecFacts{_msms_data.number_of_runs(), _msms_data.number_of_features(),
+		                       ProgramOptions::MS_OUTSIDE_RATE, ProgramOptions::MS_UNKNOWN_RATE};
+#endif
+	run.threads = ProgramOptions::NUMBER_OF_THREADS;
+	run.seed    = coretools::instances::randomGenerator().getSeed();
+	run.commit  = ACOL_COMMIT;
+	return run;
 }
 
 void TDataModel::guessInitialValues() {
@@ -98,6 +116,47 @@ void TDataModel::guessInitialValues() {
 	    "Starting the error probability omega at ", ProgramOptions::ERROR_PROBABILITY,
 	    ", under an exponential prior of rate ", ProgramOptions::ERROR_PROBABILITY_PRIOR_RATE,
 	    " truncated to (0, 0.5).");
+
+	// Only an inference gets here, and every parameter knows by now whether it is updated.
+	_monitor_quantities();
+	// The chain starts next.
+	_reporter.start_clock();
+}
+
+void TDataModel::_monitor_quantities() {
+	const auto &counters = _markov_field.get_link_counters();
+	auto &recorder       = _reporter.recorder();
+	// --Y.update false holds the ones in the field. --Z.update false holds both tree fields.
+	recorder.monitor(
+	    "field_ones", diagnostics::TKind::field_count,
+	    [&counters] {
+		    size_t n = 0;
+		    for (size_t bucket = 0; bucket < field_math::TLinkCounters::n_buckets; ++bucket) {
+			    n += counters.count(bucket, true);
+		    }
+		    return static_cast<double>(n);
+	    },
+	    ProgramOptions::FIX_Y);
+	recorder.monitor(
+	    "leaf_pairs_bucket2", diagnostics::TKind::field_count,
+	    [&counters] {
+		    return static_cast<double>(counters.count(2, false) + counters.count(2, true));
+	    },
+	    ProgramOptions::FIX_Z);
+
+	recorder.monitor_parameter(_omega->name(), _omega);
+#define ACOL_MONITOR_DATA_SOURCE(member, Type) _##member.monitor(recorder);
+	ACOL_DATA_SOURCES(ACOL_MONITOR_DATA_SOURCE)
+#undef ACOL_MONITOR_DATA_SOURCE
+#ifdef USE_MS_DATA
+	_msms_data.monitor(recorder);
+#endif
+	for (const auto &parameter : _mean_log_nu) {
+		recorder.monitor_parameter(parameter->name(), parameter.get());
+	}
+	for (const auto &parameter : _var_log_nu) {
+		recorder.monitor_parameter(parameter->name(), parameter.get());
+	}
 }
 
 double TDataModel::getSumLogPriorDensity(const Storage &) const { return data_log_likelihood(); }
@@ -125,6 +184,7 @@ void TDataModel::update_markov_field() {
 	// Counted on the iterations the posterior of Y counts, once the assignments have moved.
 	_msms_data.count_assignments(iteration);
 #endif
+	_reporter.iteration_finished();
 }
 
 TCompiledBlockData TDataModel::begin_block_update() {
@@ -239,31 +299,17 @@ void TDataModel::_simulateUnderPrior(Storage *) {
 #undef ACOL_SIMULATE_DATA_SOURCE
 }
 
-TNotifierStats TDataModel::_collect_notifier_stats() const {
-	TNotifierStats stats;
-#define ACOL_STATS_DATA_SOURCE(member, Type) _##member.contribute_stats(stats);
-	ACOL_DATA_SOURCES(ACOL_STATS_DATA_SOURCE)
-#undef ACOL_STATS_DATA_SOURCE
-	stats.scalar_stats.push_back({"omega", {_omega->mean(0), _omega->var(0), _omega->sd(0)}});
-	return stats;
-}
-
 void TDataModel::burninHasFinished() {
 	_markov_field.burninHasFinished();
 #ifdef USE_MS_DATA
 	_msms_data.burnin_has_finished();
 #endif
-	const auto stats = _collect_notifier_stats();
-	_notifier.notify_burnin_finished(stats.dim_names, stats.gamma_stats, stats.scalar_stats);
+	_reporter.burnin_finished();
 }
 
 void TDataModel::oneBurninHasFinished() {
 	_markov_field.oneBurninHasFinished();
-	const size_t round      = ++_burnin_round;
-	const auto total_rounds = coretools::instances::parameters().get<size_t>("numBurnin", 10);
-	const auto stats        = _collect_notifier_stats();
-	_notifier.notify_burnin_round(round, total_rounds, stats.dim_names, stats.gamma_stats,
-	                              stats.scalar_stats);
+	_reporter.burnin_round_finished();
 }
 
 void TDataModel::MCMCHasFinished() {
@@ -271,6 +317,5 @@ void TDataModel::MCMCHasFinished() {
 #ifdef USE_MS_DATA
 	_msms_data.write_assignment_posterior(_prefix);
 #endif
-	const auto stats = _collect_notifier_stats();
-	_notifier.notify_mcmc_finished(stats.dim_names, stats.gamma_stats, stats.scalar_stats);
+	_reporter.chain_finished();
 }

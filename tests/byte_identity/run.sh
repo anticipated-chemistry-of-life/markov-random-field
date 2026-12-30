@@ -6,7 +6,7 @@
 # twice, once from <base> and once from the working tree, both as release-lsm. Both binaries run the
 # same mass-spec chain from the same seed, in the same directory, one after the other. Then every
 # output file is compared byte for byte. Only `*.log` is left out, because it holds wall-clock
-# timings and a fresh ntfy topic.
+# timings.
 #
 # Why one directory: acol writes absolute input paths and the --out prefix into `acol.parameters`
 # and `acol_config.txt`. Two runs in two directories differ there and nowhere else. The work
