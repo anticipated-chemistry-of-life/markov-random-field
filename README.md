@@ -281,6 +281,26 @@ time names it.
 [model_validation/README.md](model_validation/README.md#inputs-for-real-data) says how to choose τ
 and where the priors come from.
 
+### The diagnostics file
+
+Every `acol infer` run writes `<prefix>_diagnostics.tsv`, with a report after each burn-in round and
+after each tenth of the sampling iterations. A report has one row per **monitored quantity**: the
+scalar parameters that the run updates, the number of ones in the field (`field_ones`) and the
+number of leaf pairs in bucket 2 (`leaf_pairs_bucket2`).
+
+| Column | Meaning |
+| --- | --- |
+| `phase` | `burnin` or `sampling` |
+| `burnin_round` | the burn-in round, counted from 1; `NA` in a sampling report |
+| `iterations` | the number of iterations that the report covers |
+| `quantity` | the name of the monitored quantity |
+| `mean`, `sd` | over those iterations |
+| `move_rate` | the fraction of the iterations at which a parameter changed its value; `NA` for the two field quantities |
+
+A burn-in report covers its own round only. A sampling report covers every iteration since the
+burn-in. A value that cannot be computed is `NA`. The file holds no timing, so identical chains
+write identical files. `simulate` does not write it.
+
 ### Notifications
 
 A chain can report to [ntfy](https://ntfy.sh), which you follow in its Android app or web app. Set
@@ -299,7 +319,8 @@ commit those files.
 Each title starts with the run name, `rosaceae / tau-0.1` for the launch above. The messages are:
 
 - a start message, with the size of the trees, the data, the chain length, the seed and the commit,
-- the means of the parameters after each burn-in round, after the burn-in and at the end.
+- the mean and sd of each monitored quantity after each burn-in round, after the burn-in and at the
+  end.
 
 A message that does not arrive is logged as a warning, and the chain goes on.
 `ACOL_NTFY_SERVER` replaces `https://ntfy.sh` with another server.

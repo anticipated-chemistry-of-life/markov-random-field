@@ -101,9 +101,8 @@ void TSimpleErrorModel::write_simulated(const std::string &prefix) const {
 	}
 }
 
-void TSimpleErrorModel::contribute_stats(TNotifierStats &stats) const {
-	stats.scalar_stats.push_back(
-	    {"epsilon_simple_model", {_epsilon->mean(0), _epsilon->var(0), _epsilon->sd(0)}});
+void TSimpleErrorModel::monitor(diagnostics::TRecorder &recorder) const {
+	recorder.monitor_parameter(_epsilon->name(), _epsilon);
 }
 
 #endif // USE_SIMPLE_ERROR_MODEL

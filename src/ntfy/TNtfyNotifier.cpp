@@ -66,53 +66,38 @@ void TNtfyNotifier::send(const report::TMessage &message) const {
 	}
 }
 
-std::string TNtfyNotifier::_format_param_stats(const std::vector<std::string> &dim_names,
-                                               const std::vector<ParamStats> &gamma_stats,
-                                               const std::vector<NamedStats> &scalar_stats) {
+std::string TNtfyNotifier::_format_param_stats(const diagnostics::TReport &report) {
 	std::ostringstream msg;
 	msg << std::setprecision(6);
-	for (size_t i = 0; i < dim_names.size(); ++i) {
-		msg << "gamma_" << dim_names[i] << ": mean=" << gamma_stats[i].mean
-		    << " var=" << gamma_stats[i].var << " sd=" << gamma_stats[i].sd << "\n";
-	}
-	for (size_t i = 0; i < scalar_stats.size(); ++i) {
-		if (i > 0) { msg << "\n"; }
-		msg << scalar_stats[i].name << ": mean=" << scalar_stats[i].stats.mean
-		    << " var=" << scalar_stats[i].stats.var << " sd=" << scalar_stats[i].stats.sd;
+	for (const auto &row : report.rows) {
+		msg << row.name << ": mean=" << row.summary.mean;
+		if (row.summary.sd) { msg << " sd=" << *row.summary.sd; }
+		msg << "\n";
 	}
 	return msg.str();
 }
 
-void TNtfyNotifier::_send_parameters(std::string_view phase,
-                                     const std::vector<std::string> &dim_names,
-                                     const std::vector<ParamStats> &gamma_stats,
-                                     const std::vector<NamedStats> &scalar_stats, int priority,
-                                     const std::string &tag) const {
+void TNtfyNotifier::_send_report(std::string_view phase, const diagnostics::TReport &report,
+                                 int priority, const std::string &tag) const {
 	report::TMessage message;
 	message.title    = report::title(_settings.run_name, phase);
-	message.body     = _format_param_stats(dim_names, gamma_stats, scalar_stats);
+	message.body     = _format_param_stats(report);
 	message.priority = priority;
 	message.tags     = {tag};
 	send(message);
 }
 
-void TNtfyNotifier::notify_burnin_round(size_t round, size_t total_rounds,
-                                        const std::vector<std::string> &dim_names,
-                                        const std::vector<ParamStats> &gamma_stats,
-                                        const std::vector<NamedStats> &scalar_stats) const {
-	_send_parameters("burn-in " + std::to_string(round) + "/" + std::to_string(total_rounds),
-	                 dim_names, gamma_stats, scalar_stats, 2, "white_check_mark");
+void TNtfyNotifier::notify_burnin_round(size_t total_rounds,
+                                        const diagnostics::TReport &report) const {
+	_send_report("burn-in " + std::to_string(report.burnin_round) + "/" +
+	                 std::to_string(total_rounds),
+	             report, 2, "white_check_mark");
 }
 
-void TNtfyNotifier::notify_burnin_finished(const std::vector<std::string> &dim_names,
-                                           const std::vector<ParamStats> &gamma_stats,
-                                           const std::vector<NamedStats> &scalar_stats) const {
-	_send_parameters("burn-in finished", dim_names, gamma_stats, scalar_stats, 2,
-	                 "white_check_mark");
+void TNtfyNotifier::notify_burnin_finished(const diagnostics::TReport &report) const {
+	_send_report("burn-in finished", report, 2, "white_check_mark");
 }
 
-void TNtfyNotifier::notify_mcmc_finished(const std::vector<std::string> &dim_names,
-                                         const std::vector<ParamStats> &gamma_stats,
-                                         const std::vector<NamedStats> &scalar_stats) const {
-	_send_parameters("finished", dim_names, gamma_stats, scalar_stats, 4, "tada");
+void TNtfyNotifier::notify_mcmc_finished(const diagnostics::TReport &report) const {
+	_send_report("finished", report, 4, "tada");
 }

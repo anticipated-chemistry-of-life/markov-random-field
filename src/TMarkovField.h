@@ -258,6 +258,11 @@ public:
 	// get Y
 	[[nodiscard]] const TFieldStorage &get_Y_matrix() const;
 
+	/// The counters of the current field and tree fields.
+	[[nodiscard]] const field_math::TLinkCounters &get_link_counters() const {
+		return _link_counters;
+	}
+
 	// functions to perform stuff on Y after burnin / MCMC finished
 	void burninHasFinished();
 	void MCMCHasFinished();

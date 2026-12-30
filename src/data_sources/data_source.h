@@ -7,7 +7,7 @@
 //
 // ACOL_DATA_SOURCES(X) lists whichever per-cell sources are compiled in, once, so that
 // TDataModel's six uniform per-source sites -- initialize, guess_initial_values, the likelihood
-// sum, notifier-stats collection, simulate + write, and the accessor pair -- expand from this one
+// sum, monitored quantities, simulate + write, and the accessor pair -- expand from this one
 // list instead of being hand-mirrored at each site (TDataModel.h/.cpp). Adding a per-cell source
 // is: write a class that satisfies DataSource, add one row here.
 //
@@ -19,23 +19,12 @@
 //
 #pragma once
 
-#include "ntfy/TNtfyNotifier.h"
+#include "diagnostics/TRecorder.h"
 #include "storages/storage_backend.h"
 #include <concepts>
 #include <string>
-#include <vector>
 
 class TDataModel;
-
-/// Everything the three MCMC-progress notifications (one burn-in round finished, burn-in
-/// finished, MCMC finished) report, collected once per notification so each compiled-in data
-/// source can add to it without the collection site (TDataModel::_collect_notifier_stats) having
-/// to know which sources exist.
-struct TNotifierStats {
-	std::vector<std::string> dim_names;
-	std::vector<TNtfyNotifier::ParamStats> gamma_stats;
-	std::vector<TNtfyNotifier::NamedStats> scalar_stats;
-};
 
 /// A per-cell data source. `T` must, given a box to hang its parameters off, a flag saying whether
 /// this run simulates, the field, and an output prefix:
@@ -45,7 +34,7 @@ struct TNotifierStats {
 ///   likelihood needs from the current field (`guess_initial_values`);
 /// - report its current log-likelihood (`log_likelihood`);
 /// - draw its data from a simulated field and write it out (`simulate_from_Y`, `write_simulated`);
-/// - append whatever it has to report to a shared stats collector (`contribute_stats`).
+/// - name its monitored quantities to the recorder (`monitor`).
 ///
 /// Not part of this concept: a source's part in the block update, which is its pass
 /// (data_sources/data_source_pass.h, ADR-0017), and the parameter-move dispatch, which stattools
@@ -53,13 +42,13 @@ struct TNotifierStats {
 /// concept.
 template<typename T>
 concept DataSource = requires(T &s, TDataModel *box, bool simulate, const TFieldStorage &Y,
-                              const std::string &prefix, TNotifierStats &stats) {
+                              const std::string &prefix, diagnostics::TRecorder &recorder) {
 	{ s.initialize(box, simulate) } -> std::same_as<void>;
 	{ s.guess_initial_values(Y) } -> std::same_as<void>;
 	{ s.log_likelihood() } -> std::convertible_to<double>;
 	{ s.simulate_from_Y(Y) } -> std::same_as<void>;
 	{ s.write_simulated(prefix) } -> std::same_as<void>;
-	{ s.contribute_stats(stats) } -> std::same_as<void>;
+	{ s.monitor(recorder) } -> std::same_as<void>;
 };
 
 // The list of compiled-in per-cell data sources, one X(member_name, Type) row per source. A
