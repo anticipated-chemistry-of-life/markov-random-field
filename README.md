@@ -281,12 +281,12 @@ time names it.
 [model_validation/README.md](model_validation/README.md#inputs-for-real-data) says how to choose τ
 and where the priors come from.
 
-### The diagnostics file
+### Convergence diagnostics
 
 Every `acol infer` run writes `<prefix>_diagnostics.tsv`, with a report after each burn-in round and
 after each tenth of the sampling iterations. A report has one row per **monitored quantity**: the
 scalar parameters that the run updates, the number of ones in the field (`field_ones`) and the
-number of leaf pairs in bucket 2 (`leaf_pairs_bucket2`).
+number of leaf pairs in bucket 2 (`leaf_pairs_bucket2`). The log carries the same report.
 
 | Column | Meaning |
 | --- | --- |
@@ -295,11 +295,39 @@ number of leaf pairs in bucket 2 (`leaf_pairs_bucket2`).
 | `iterations` | the number of iterations that the report covers |
 | `quantity` | the name of the monitored quantity |
 | `mean`, `sd` | over those iterations |
-| `move_rate` | the fraction of the iterations at which a parameter changed its value; `NA` for the two field quantities |
+| `split_rhat` | split R-hat |
+| `effective_sample_size` | effective sample size |
+| `move_rate` | move rate; `NA` for the two field quantities |
+| `flags` | the flags, separated by commas; `none` without a flag, `held` for a field quantity that the run holds |
 
 A burn-in report covers its own round only. A sampling report covers every iteration since the
 burn-in. A value that cannot be computed is `NA`. The file holds no timing, so identical chains
 write identical files. `simulate` does not write it.
+
+The three diagnostics judge how one quantity moves within one chain:
+
+- **Split R-hat** compares the first half of the stretch with the second half. It works on the ranks
+  of the values, so an extreme start cannot hide a trend. 1 means that the halves agree. It is `inf`
+  if the halves differ and neither half varies.
+- **Effective sample size** is the number of independent draws that the correlated values are worth.
+  It uses the estimator of the mixing analysis in `model_validation` (Geyer's initial monotone
+  sequence).
+- **Move rate** is the fraction of the iterations at which a scalar parameter changed its value. It
+  is not the acceptance rate of a proposal.
+
+| Flag | In the log | Rule | When |
+| --- | --- | --- | --- |
+| `barely_moving` | Barely moving | move rate below 5% | always; split R-hat and effective sample size are then `NA` and raise no flag |
+| `still_drifting` | Still drifting | split R-hat above 1.05 | always |
+| `too_few_draws` | Too few draws | effective sample size below 100 | sampling only |
+
+A stretch of fewer than four values, or a constant one, has no split R-hat and no effective sample
+size. `--Y.update false` holds `field_ones`, and `--Z.update false` holds `leaf_pairs_bucket2`. A
+held quantity is not flagged.
+
+A report without a flag says "No sign of non-convergence in the monitored quantities". This is not a
+proof of convergence: one chain can only show that it has not converged. The diagnostics also say
+nothing direct about the posterior of a single cell of the field.
 
 ### Notifications
 

@@ -133,16 +133,23 @@ void TDataModel::guessInitialValues() {
 
 void TDataModel::_monitor_quantities() {
 	const auto &counters = _markov_field.get_link_counters();
-	_recorder.monitor("field_ones", diagnostics::TKind::field_count, [&counters] {
-		size_t n = 0;
-		for (size_t bucket = 0; bucket < field_math::TLinkCounters::n_buckets; ++bucket) {
-			n += counters.count(bucket, true);
-		}
-		return static_cast<double>(n);
-	});
-	_recorder.monitor("leaf_pairs_bucket2", diagnostics::TKind::field_count, [&counters] {
-		return static_cast<double>(counters.count(2, false) + counters.count(2, true));
-	});
+	// --Y.update false holds the ones in the field. --Z.update false holds both tree fields.
+	_recorder.monitor(
+	    "field_ones", diagnostics::TKind::field_count,
+	    [&counters] {
+		    size_t n = 0;
+		    for (size_t bucket = 0; bucket < field_math::TLinkCounters::n_buckets; ++bucket) {
+			    n += counters.count(bucket, true);
+		    }
+		    return static_cast<double>(n);
+	    },
+	    ProgramOptions::FIX_Y);
+	_recorder.monitor(
+	    "leaf_pairs_bucket2", diagnostics::TKind::field_count,
+	    [&counters] {
+		    return static_cast<double>(counters.count(2, false) + counters.count(2, true));
+	    },
+	    ProgramOptions::FIX_Z);
 
 	_recorder.monitor_parameter(_omega->name(), _omega);
 #define ACOL_MONITOR_DATA_SOURCE(member, Type) _##member.monitor(_recorder);

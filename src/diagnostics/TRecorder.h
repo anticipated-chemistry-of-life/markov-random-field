@@ -17,12 +17,12 @@
 
 namespace diagnostics {
 
-enum class TPhase { burnin, sampling };
-
 struct TReport {
 	struct TRow {
 		std::string name;
 		TSummary summary;
+		/// The run holds what the quantity counts, so it is constant.
+		bool held = false;
 	};
 
 	TPhase phase        = TPhase::burnin;
@@ -39,6 +39,7 @@ private:
 		std::string name;
 		TKind kind;
 		std::function<double()> read;
+		bool held;
 		std::vector<double> values;
 	};
 
@@ -56,14 +57,16 @@ private:
 	void _start_stretch();
 	const TReport &_make_report();
 	void _write_report();
+	void _log_report() const;
 
 public:
 	/// The file opens with the first report, so a run that records nothing writes none.
 	TRecorder(size_t n_sampling_iterations, std::string filename)
 	    : _n_sampling_iterations(n_sampling_iterations), _filename(std::move(filename)) {}
 
-	/// Adds a monitored quantity. `read` gives its value at the current iteration.
-	void monitor(std::string name, TKind kind, std::function<double()> read);
+	/// Adds a monitored quantity. `read` gives its value at the current iteration. `held` says
+	/// that the run holds what it counts.
+	void monitor(std::string name, TKind kind, std::function<double()> read, bool held = false);
 
 	/// Adds a scalar parameter, unless its update is switched off.
 	template<typename Parameter>
