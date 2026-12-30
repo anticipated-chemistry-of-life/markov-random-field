@@ -43,7 +43,9 @@ public:
 		_thread.join();
 	}
 
-	[[nodiscard]] std::string address() const { return "http://127.0.0.1:" + std::to_string(_port); }
+	[[nodiscard]] std::string address() const {
+		return "http://127.0.0.1:" + std::to_string(_port);
+	}
 	[[nodiscard]] std::vector<std::string> delays() {
 		const std::lock_guard lock(_mutex);
 		return _delays;
