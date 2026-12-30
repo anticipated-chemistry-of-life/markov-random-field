@@ -1,9 +1,9 @@
-# The format check, the unit tests and the scope preparation tests, on every push.
+# The format check, the unit tests and the two Python test suites, on every push.
 #
 # `pixi run fmt-check` fails on a source file that clang-format would change. `pixi run test
 # debug-lsm` builds and runs acol_unitTests with all three data sources compiled in. The debug
 # build keeps the assertions live. `pixi run prepare-test` tests scope preparation in its own
-# Python environment.
+# Python environment. The model validation tests run under uv, from model_validation/uv.lock.
 name: checks
 
 # `push` alone, for the reason backend-parity.yml gives.
@@ -65,3 +65,19 @@ jobs:
           environments: prepare
       - name: Scope preparation tests
         run: pixi run prepare-test
+
+  model-validation-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: model_validation
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: model_validation/uv.lock
+      - name: Model validation tests
+        run: uv run --frozen pytest

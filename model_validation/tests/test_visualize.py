@@ -70,7 +70,7 @@ def scenario(tmp_path: pathlib.Path) -> pathlib.Path:
     )
     _write_tsv(run / "acol_trace.txt", ("gamma_species",), [(1.0,), (1.2,)])
     _write_tsv(
-        run / "acol_Y_posterior.txt", ("position", "fraction_of_one"), [(0, 0.9)]
+        run / "acol_Y_posterior.tsv", ("position", "fraction_of_one"), [(0, 0.9)]
     )
     for tree, branch in (
         ("species", "species_branch_lengths_a"),
@@ -94,7 +94,7 @@ def scenario(tmp_path: pathlib.Path) -> pathlib.Path:
         tmp_path / "acol_simulated.txt", ("name", "value"), [("gamma_species", 1.1)]
     )
     _write_tsv(
-        tmp_path / "acol_simulated_Y.txt",
+        tmp_path / "acol_simulated_Y.tsv",
         ("position", "Y_state", "fraction_of_one"),
         [(0, 1, 1.0)],
     )
@@ -110,8 +110,8 @@ def test_defaults_resolve_to_the_historical_names(scenario):
 
     assert inputs.mean_var == scenario / "acol_meanVar.txt"
     assert inputs.trace == scenario / "acol_trace.txt"
-    assert inputs.y_posterior == scenario / "acol_Y_posterior.txt"
-    assert inputs.true_y == truth / "acol_simulated_Y.txt"
+    assert inputs.y_posterior == scenario / "acol_Y_posterior.tsv"
+    assert inputs.true_y == truth / "acol_simulated_Y.tsv"
     assert inputs.true_values == (
         truth / "acol_input_simulated.txt",
         truth / "acol_simulated.txt",
@@ -163,7 +163,7 @@ def test_run_prefix_and_truth_dir_redirect_independently(tmp_path):
 
     assert inputs.mean_var == run / "zzz_meanVar.txt"
     assert inputs.trace == run / "zzz_trace.txt"
-    assert inputs.y_posterior == run / "zzz_Y_posterior.txt"
+    assert inputs.y_posterior == run / "zzz_Y_posterior.tsv"
     assert inputs.true_values == (elsewhere / "truth.txt",)
     assert inputs.true_y == elsewhere / "y.txt"
     # the tree name is read off the file, so it survives a changed prefix
@@ -244,11 +244,11 @@ def test_an_explicit_missing_true_y_is_an_error(scenario):
 
 
 def test_a_defaulted_missing_true_y_is_left_for_the_plot_to_skip(scenario):
-    (scenario.parent / "acol_simulated_Y.txt").unlink()
+    (scenario.parent / "acol_simulated_Y.tsv").unlink()
 
     inputs = _resolve(scenario, _ctx())
 
-    assert inputs.true_y == scenario.parent / "acol_simulated_Y.txt"
+    assert inputs.true_y == scenario.parent / "acol_simulated_Y.tsv"
     assert not inputs.true_y.exists()
 
 
