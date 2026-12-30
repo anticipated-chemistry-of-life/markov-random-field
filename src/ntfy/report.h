@@ -3,6 +3,7 @@
 /// Turns run facts and diagnostics into a message for ntfy. It sends nothing
 /// (ntfy/TNtfyNotifier.h sends).
 #include "diagnostics/TRecorder.h"
+#include <chrono>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -22,7 +23,13 @@ struct TMessage {
 	/// Names the notification within one run. A later message with the same name replaces it.
 	/// Empty: ntfy gives the message a notification of its own.
 	std::string sequence;
+	/// How long ntfy holds the message before it delivers it. Zero: it delivers at once.
+	std::chrono::seconds delay{0};
 };
+
+/// The sequence name of the "went silent" alert. `launch` uses it too
+/// (scope_preparation/launch.py).
+inline constexpr std::string_view silent_sequence = "silent";
 
 struct TTreeFacts {
 	std::string name;
@@ -79,5 +86,17 @@ struct TChainLength {
 /// The report of every sampling iteration, for when the outputs are written.
 [[nodiscard]] TMessage finished(std::string_view run_name, const diagnostics::TReport &report,
                                 double total_seconds, std::string_view output_directory);
+
+/// The alert for a run that goes silent. ntfy delivers it after three times `report_interval`,
+/// within its limits of 10 seconds and 3 days. A later one replaces it.
+[[nodiscard]] TMessage went_silent(std::string_view run_name,
+                                   std::chrono::duration<double> report_interval);
+
+/// The same alert after the last burn-in round. The next report is a tenth of sampling, which
+/// can take much longer than a burn-in round. So the alert waits for the longer of the two.
+[[nodiscard]] TMessage went_silent_after_burnin(std::string_view run_name,
+                                                std::chrono::duration<double> latest_interval,
+                                                double seconds_per_iteration,
+                                                const TChainLength &chain);
 
 } // namespace report

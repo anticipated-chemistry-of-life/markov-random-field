@@ -300,6 +300,33 @@ TMessage finished(std::string_view run_name, const diagnostics::TReport &report,
 	return message;
 }
 
+TMessage went_silent(std::string_view run_name, std::chrono::duration<double> report_interval) {
+	// The delays that ntfy accepts.
+	constexpr std::chrono::duration<double> shortest = std::chrono::seconds(10);
+	constexpr std::chrono::duration<double> longest  = std::chrono::days(3);
+
+	TMessage message;
+	message.title = title(run_name, "went silent");
+	message.delay = std::chrono::ceil<std::chrono::seconds>(
+	    std::clamp(3.0 * report_interval, shortest, longest));
+	message.body     = fmt::format("No report for {}. The machine may be down or offline.",
+	                               format_duration(static_cast<double>(message.delay.count())));
+	message.priority = 4;
+	message.tags     = {"mute"};
+	message.sequence = silent_sequence;
+	return message;
+}
+
+TMessage went_silent_after_burnin(std::string_view run_name,
+                                  std::chrono::duration<double> latest_interval,
+                                  double seconds_per_iteration, const TChainLength &chain) {
+	// The first sampling report comes after this many iterations (TRecorder::record).
+	const size_t tenth = (chain.sampling_iterations + 9) / 10;
+	const std::chrono::duration<double> expected(seconds_per_iteration *
+	                                             static_cast<double>(tenth));
+	return went_silent(run_name, std::max(latest_interval, expected));
+}
+
 std::string title(std::string_view run_name, std::string_view phase) {
 	std::string result(run_name);
 	const size_t width = display_width(run_name);

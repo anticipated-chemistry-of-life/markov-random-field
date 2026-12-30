@@ -191,6 +191,7 @@ void TCore::infer() {
 	    std::filesystem::absolute(prefix).parent_path().lexically_normal().string();
 	finished->notifier.send(report::finished(finished->notifier.run_name(), finished->report,
 	                                         duration.count(), directory));
+	finished->notifier.cancel(report::silent_sequence);
 }
 
 void TCore::simulate() {

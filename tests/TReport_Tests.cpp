@@ -292,3 +292,36 @@ TEST(Report, report_without_a_row_does_not_claim_a_clean_run) {
 
 	EXPECT_EQ(body, "No monitored quantity was recorded\n\n**Finished in 1 s**\n\nOutput: `/d`");
 }
+
+TEST(Report, went_silent_alert_waits_three_report_intervals) {
+	const auto message = report::went_silent("fabaceae / tau-0.1", std::chrono::seconds(400));
+
+	EXPECT_EQ(message.title, "fabaceae / tau-0.1 · went silent");
+	EXPECT_EQ(message.body, "No report for 20 min 0 s. The machine may be down or offline.");
+	EXPECT_EQ(message.delay, std::chrono::seconds(1200));
+	EXPECT_EQ(message.priority, 4);
+	EXPECT_EQ(message.sequence, "silent");
+}
+
+TEST(Report, went_silent_delay_keeps_to_the_limits_of_ntfy) {
+	using std::chrono::duration;
+	using std::chrono::seconds;
+
+	// 10 seconds and 3 days.
+	EXPECT_EQ(report::went_silent("run", duration<double>(0.001)).delay, seconds(10));
+	EXPECT_EQ(report::went_silent("run", duration<double>(3.4)).delay, seconds(11));
+	EXPECT_EQ(report::went_silent("run", seconds(86400)).delay, seconds(259200));
+	EXPECT_EQ(report::went_silent("run", seconds(1'000'000)).delay, seconds(259200));
+}
+
+TEST(Report, went_silent_alert_of_the_last_burnin_round_waits_for_a_tenth_of_sampling) {
+	// A tenth of 50,000 iterations takes five times as long as a burn-in round of 1,000.
+	const report::TChainLength long_chain{10, 1000, 50000};
+	const report::TChainLength short_chain{10, 1000, 2000};
+	const std::chrono::seconds round(1000);
+
+	EXPECT_EQ(report::went_silent_after_burnin("run", round, 1.0, long_chain).delay,
+	          std::chrono::seconds(15000));
+	EXPECT_EQ(report::went_silent_after_burnin("run", round, 1.0, short_chain).delay,
+	          std::chrono::seconds(3000));
+}
