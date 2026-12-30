@@ -95,7 +95,7 @@ private:
 public:
 	TModel(size_t n_iterations, const std::string &prefix, bool simulate);
 
-	[[nodiscard]] TDataModel::TFinished take_finished() { return _data_model->take_finished(); }
+	[[nodiscard]] TRunReporter::TFinished take_finished() { return _data_model->take_finished(); }
 };
 
 //--------------------------------------

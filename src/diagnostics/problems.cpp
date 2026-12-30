@@ -2,19 +2,58 @@
 
 #include <fmt/format.h>
 
+#include <array>
+
 namespace diagnostics {
 
 namespace {
 
-/// The name of a monitored quantity in a sentence.
-std::string_view in_words(std::string_view name) {
-	if (name == "field_ones") { return "ones in field"; }
-	if (name == "leaf_pairs_bucket2") { return "both trees one"; }
-	if (name == "contamination_proba") { return "contamination"; }
-	return name;
-}
+struct TNamedQuantity {
+	std::string_view name;
+	std::string_view in_words;
+	std::string_view in_table;
+};
+
+/// The quantities that are not shown under their own name.
+constexpr std::array<TNamedQuantity, 4> named_quantities{{
+    {"field_ones", "ones in field", "ones field"},
+    {"leaf_pairs_bucket2", "both trees one", "both trees"},
+    {"contamination_proba", "contamination", "contamin."},
+    {"epsilon_simple_model", "epsilon_simple_model", "ε simple"},
+}};
+
+/// A quantity that each tree has one of. Its name is the tree name between `prefix` and `suffix`.
+struct TTreeQuantity {
+	std::string_view prefix;
+	std::string_view suffix;
+	/// Stands before the tree name in a table.
+	std::string_view symbol;
+};
+
+constexpr std::array<TTreeQuantity, 3> tree_quantities{{
+    {"gamma_", "", "γ"},
+    {"", "_mean_log_nu", "μν"},
+    {"", "_var_log_nu", "vν"},
+}};
 
 } // namespace
+
+TDisplayName display_name(std::string_view name) {
+	for (const auto &quantity : named_quantities) {
+		if (name == quantity.name) {
+			return {std::string(quantity.in_words), std::string(quantity.in_table)};
+		}
+	}
+	for (const auto &[prefix, suffix, symbol] : tree_quantities) {
+		if (name.size() > prefix.size() + suffix.size() && name.starts_with(prefix) &&
+		    name.ends_with(suffix)) {
+			const auto tree =
+			    name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
+			return {std::string(name), fmt::format("{} {}", symbol, tree)};
+		}
+	}
+	return {std::string(name), std::string(name)};
+}
 
 std::vector<TProblem> describe_problems(const TReport &report) {
 	std::string drifting;
@@ -26,7 +65,7 @@ std::vector<TProblem> describe_problems(const TReport &report) {
 	};
 
 	for (const auto &row : report.rows) {
-		const std::string_view name = in_words(row.name);
+		const std::string name = display_name(row.name).in_words;
 		if (row.summary.still_drifting) { add(drifting, name); }
 		if (row.summary.barely_moving) {
 			add(stuck, fmt::format("{} ({:.1f}%)", name, 100.0 * *row.summary.move_rate));

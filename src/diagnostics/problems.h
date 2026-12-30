@@ -16,6 +16,17 @@ namespace diagnostics {
 inline constexpr std::string_view no_problem_sentence =
     "No sign of non-convergence in the monitored quantities";
 
+/// The two forms in which a monitored quantity is shown.
+struct TDisplayName {
+	/// In a sentence that names a problem.
+	std::string in_words;
+	/// In the first column of a table.
+	std::string in_table;
+};
+
+/// A quantity without a form of its own is shown under its own name.
+[[nodiscard]] TDisplayName display_name(std::string_view name);
+
 struct TProblem {
 	/// The flag in words, for example "Still drifting".
 	std::string_view name;

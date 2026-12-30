@@ -175,7 +175,7 @@ void TCore::infer() {
 	stattools::TMCMC mcmc;
 	size_t n_iterations = ProgramOptions::NUM_ITERATIONS;
 
-	std::optional<TDataModel::TFinished> finished;
+	std::optional<TRunReporter::TFinished> finished;
 	{
 		// build model
 		TModel model(n_iterations, prefix, false);
@@ -189,9 +189,7 @@ void TCore::infer() {
 	const std::chrono::duration<double> duration = std::chrono::steady_clock::now() - start;
 	const std::string directory =
 	    std::filesystem::absolute(prefix).parent_path().lexically_normal().string();
-	finished->notifier.send(report::finished(finished->notifier.run_name(), finished->report,
-	                                         duration.count(), directory));
-	finished->notifier.cancel(report::silent_sequence);
+	finished->send(duration.count(), directory);
 }
 
 void TCore::simulate() {

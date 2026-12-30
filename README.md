@@ -357,7 +357,8 @@ Each title starts with the run name, `rosaceae / tau-0.1` for the launch above. 
 The start message gives the size of the trees, the data, the chain length, the seed and the commit.
 Each other message names the flagged quantities first, then the time left, from the speed of the
 latest burn-in round or tenth of sampling. The finished message gives the total duration and the
-output directory instead. Two tables follow:
+output directory instead. With `--iterations 0`, it says that no sampling iteration was run, and has no
+table. Else two tables follow:
 
 - the trend of each monitored quantity over the iterations of the report, with its split R-hat (R̂),
   effective sample size (ESS) and move rate. `–` marks a value that was not computed, and `held` a
@@ -372,17 +373,22 @@ app shows plain text and separate messages.
 
 If `acol` fails or is killed, for instance by a segmentation fault or for lack of memory,
 `launch` sends a high-priority alert, `rosaceae / tau-0.1 · crashed`. It gives the exit status or
-the signal, and the last line of the log if there is one. Stopping a launch with Ctrl-C, a refused
-launch and a failed build send no message. A bare `acol infer` sends no crash alert.
+the signal, and the last `ERROR:` line at the end of the log, or else its last line, if there is a
+log. You stop a launch with Ctrl-C, by closing its terminal or with `kill` on `launch` (SIGHUP,
+SIGTERM). `launch` then ends the chain. A launch under `nohup` ignores SIGHUP and runs on. A stopped
+launch, a refused launch and a failed build send no message. A SIGHUP or SIGTERM that reaches `acol`
+alone counts as a crash. A bare `acol infer` sends no crash alert.
 
 **Went silent** tells you that the machine died or lost its network. ntfy holds it as a scheduled
 message. Each routine report and the burn-in finished report schedule it again, three times the
-latest report interval ahead, but at least 10 seconds and at most 3 days. After the last burn-in
+latest report interval ahead, but at least 10 seconds and at most 3 days. ntfy.sh needs a moment to
+store a scheduled message, so reports closer than 3 seconds do not all schedule it: a later
+iteration schedules the latest one. The chain never waits for this. After the last burn-in
 round, the next report is a tenth of sampling. That alert therefore waits three times the longer of
 the latest interval and the expected time of that tenth. A run that finishes cancels the alert, and
-the crash alert replaces it. Stopping a launch with Ctrl-C cancels it. A bare `acol infer` that is
-stopped or crashes leaves it, so it arrives. There is no alert before the first report. ntfy.sh
-needs a moment to store a scheduled message, so a cancellation can wait 3 seconds.
+the crash alert replaces it. Stopping a launch cancels it. A bare `acol infer` that is
+stopped or crashes leaves it, so it arrives. There is no alert before the first report. For the same
+reason, a cancellation can wait 3 seconds.
 
 A message that does not arrive is logged as a warning, and changes neither the chain nor the exit
 status of `launch`. `ACOL_NTFY_SERVER` replaces `https://ntfy.sh` with another server.

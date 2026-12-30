@@ -20,8 +20,11 @@ from scope_preparation.cli import cli
 # status ends the fake by that signal, as `pixi run` ends when its program dies by one.
 # `acol` copies `FAKE_ACOL_LOG` to its log. `FAKE_CTRL_C` interrupts the whole
 # process group, as a terminal does, and outlives the interrupt to exit with the status.
+# `FAKE_STOP` sends that signal to the whole group, or with `FAKE_STOP_ALONE` to `launch` only.
+# `acol` dies by it unless it was ignored already. A chain that goes on writes `FAKE_SURVIVED`.
+# `FAKE_STOP_AGAIN` sends the signal to the group once more, after `acol` has ended.
 FAKE_PIXI = f"""#!{sys.executable}
-import json, os, signal, sys
+import json, os, signal, sys, time
 
 with open(os.environ["FAKE_PIXI_LOG"], "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\\n")
@@ -31,6 +34,23 @@ if "infer" in sys.argv:
         with open(sys.argv[sys.argv.index("--out") + 1] + ".log", "wb") as log:
             with open(os.environ["FAKE_ACOL_LOG"], "rb") as content:
                 log.write(content.read())
+    if "FAKE_STOP" in os.environ:
+        number = int(os.environ["FAKE_STOP"])
+        if "FAKE_STOP_AGAIN" in os.environ and os.fork() == 0:
+            for ignored in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+                signal.signal(ignored, signal.SIG_IGN)
+            time.sleep(1)
+            os.killpg(0, number)
+            os._exit(0)
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, signal.SIG_DFL)
+        time.sleep(0.5)
+        if "FAKE_STOP_ALONE" in os.environ:
+            os.kill(os.getppid(), number)
+        else:
+            os.killpg(0, number)
+        time.sleep(3)
+        open(os.environ["FAKE_SURVIVED"], "w").close()
     if "FAKE_CTRL_C" in os.environ:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         os.killpg(0, signal.SIGINT)
@@ -376,20 +396,44 @@ def acol_log(tmp_path):
     return write
 
 
-def test_a_failing_acol_sends_one_alert_with_its_status_and_last_log_line(
+# How `acol` ends its log after an error, copied from a run on a missing tree file.
+FAILED_LOG = """\
+      - Writing output to prefix './acol' (argument 'out').
+
+ERROR: Was not able to open file nope.tsv. Does the file exist?
+
+   - Writing output file './acol.parameters'.
+   - acol terminated with errors in 0 seconds!
+"""
+
+
+def test_a_failing_acol_sends_one_alert_with_its_status_and_the_error_of_its_log(
     launch, ntfy, acol_log
 ):
-    log = "- Running MCMC chain:\n\nERROR: the tree is empty\n   - \x1b[31macol stopped\x1b[0m\n\n"
-
     result = launch(
-        "rosaceae", "--launch", "pilot", FAKE_ACOL_STATUS="3", FAKE_ACOL_LOG=acol_log(log)
-    )
+        "rosaceae", "--launch", "pilot",
+        FAKE_ACOL_STATUS="1", FAKE_ACOL_LOG=acol_log(FAILED_LOG),
+    )  # fmt: skip
 
     assert result.exit_code == 1, result.output
     [alert] = ntfy.messages
     assert alert["topic"] == "my-topic"
     assert alert["title"] == "rosaceae / pilot · crashed"
     assert alert["priority"] == 4
+    assert alert["message"] == (
+        "acol failed with exit status 1.\n"
+        "ERROR: Was not able to open file nope.tsv. Does the file exist?"
+    )
+
+
+def test_without_an_error_the_alert_quotes_the_last_line_without_colour(
+    launch, ntfy, acol_log
+):
+    log = "- Running MCMC chain:\n   - \x1b[31macol stopped\x1b[0m\n\n"
+
+    launch("rosaceae", FAKE_ACOL_STATUS="3", FAKE_ACOL_LOG=acol_log(log))
+
+    [alert] = ntfy.messages
     assert alert["message"] == "acol failed with exit status 3.\nLast log line: acol stopped"
 
 
@@ -554,6 +598,74 @@ def test_ctrl_c_without_a_topic_sends_nothing(launch, ntfy):
 
     assert result.returncode == 1, result.stderr
     assert (ntfy.messages, ntfy.cancellations) == ([], [])
+
+
+def _launch_and_stop(launch, tmp_path, number, **fake) -> subprocess.CompletedProcess:
+    """A launch in its own process group, which the fake `acol` stops with `number`."""
+    return _launch_in_its_own_process_group(
+        launch,
+        FAKE_STOP=str(int(number)),
+        FAKE_SURVIVED=str(tmp_path / "survived"),
+        **fake,
+    )
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGHUP, signal.SIGTERM])
+@pytest.mark.parametrize("alone", [False, True])
+def test_a_stopped_launch_ends_the_chain_and_cancels_the_alert(
+    launch, ntfy, tmp_path, number, alone
+):
+    fake = {"FAKE_STOP_ALONE": "1"} if alone else {}
+
+    result = _launch_and_stop(launch, tmp_path, number, **fake)
+
+    assert result.returncode == 1, result.stderr
+    assert not (tmp_path / "survived").exists()
+    assert ntfy.messages == []
+    assert ntfy.cancellations == [f"/my-topic/{_silent_alert(launch)}"]
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGHUP, signal.SIGTERM])
+def test_a_second_stop_does_not_lose_the_cancellation(launch, ntfy, tmp_path, number):
+    result = _launch_and_stop(launch, tmp_path, number, FAKE_STOP_AGAIN="1")
+
+    assert result.returncode == 1, result.stderr
+    assert ntfy.cancellations == [f"/my-topic/{_silent_alert(launch)}"]
+
+
+def test_a_launch_under_nohup_ignores_a_hangup(launch, ntfy, tmp_path):
+    previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        result = _launch_and_stop(launch, tmp_path, signal.SIGHUP)
+    finally:
+        signal.signal(signal.SIGHUP, previous)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "survived").exists()
+    assert (ntfy.messages, ntfy.cancellations) == ([], [])
+
+
+def test_a_closed_terminal_cancels_the_alert(launch, ntfy, tmp_path):
+    env = {
+        **os.environ,
+        **launch.env,
+        "FAKE_STOP": str(int(signal.SIGHUP)),
+        "FAKE_SURVIVED": str(tmp_path / "survived"),
+    }
+    with subprocess.Popen(
+        [sys.executable, "-m", "scope_preparation.cli", "launch", "rosaceae"],
+        cwd=REPOSITORY,
+        env={name: value for name, value in env.items() if value is not None},
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    ) as process:
+        assert process.stdout.readline().startswith(b"Launching in ")
+        # From now on, every write of `launch` fails, as to a terminal that is gone.
+        process.stdout.close()
+        process.wait(timeout=60)
+
+    assert ntfy.cancellations == [f"/my-topic/{_silent_alert(launch)}"]
 
 
 @pytest.mark.parametrize("status", [403, 500])

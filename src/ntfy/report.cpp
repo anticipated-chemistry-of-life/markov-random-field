@@ -134,33 +134,9 @@ std::string sparkline(const std::vector<double> &trend) {
 	return result;
 }
 
-/// The name of a monitored quantity in the first column of a table.
+/// The first column of a table: the name of a monitored quantity, cut to fit.
 std::string label(std::string_view name) {
-	const auto with_tree = [name](std::string_view prefix,
-	                              std::string_view suffix) -> std::optional<std::string_view> {
-		if (name.size() <= prefix.size() + suffix.size() || !name.starts_with(prefix) ||
-		    !name.ends_with(suffix)) {
-			return std::nullopt;
-		}
-		return name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
-	};
-
-	std::string result(name);
-	if (name == "field_ones") {
-		result = "ones field";
-	} else if (name == "leaf_pairs_bucket2") {
-		result = "both trees";
-	} else if (name == "epsilon_simple_model") {
-		result = "ε simple";
-	} else if (name == "contamination_proba") {
-		result = "contamin.";
-	} else if (const auto tree = with_tree("gamma_", "")) {
-		result = fmt::format("γ {}", *tree);
-	} else if (const auto tree = with_tree("", "_mean_log_nu")) {
-		result = fmt::format("μν {}", *tree);
-	} else if (const auto tree = with_tree("", "_var_log_nu")) {
-		result = fmt::format("vν {}", *tree);
-	}
+	std::string result = diagnostics::display_name(name).in_table;
 	if (display_width(result) > label_width) {
 		result = std::string(head(result, label_width - 1)) + "…";
 	}
@@ -219,7 +195,9 @@ TMessage report_message(std::string_view run_name, std::string_view phase,
 		message.body += fmt::format("**{}:** {}\n\n", problem.name, problem.quantities);
 	}
 	if (report.rows.empty()) {
-		message.body += "No monitored quantity was recorded\n\n";
+		// Every build monitors the field, so only a stretch without iterations has no row. The
+		// finished message of `--iterations 0` is the one report of such a stretch.
+		message.body += "No sampling iteration was run\n\n";
 	} else if (problems.empty()) {
 		message.body += fmt::format("{}\n\n", diagnostics::no_problem_sentence);
 	}

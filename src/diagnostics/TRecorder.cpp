@@ -66,8 +66,9 @@ const TReport *TRecorder::end_burnin_round() {
 	return &report;
 }
 
-const TReport *TRecorder::end_burnin() {
-	_phase = TPhase::sampling;
+const TReport *TRecorder::end_burnin(size_t n_sampling_iterations) {
+	_phase                 = TPhase::sampling;
+	_n_sampling_iterations = n_sampling_iterations;
 	_start_stretch();
 	return _has_report ? &_report : nullptr;
 }

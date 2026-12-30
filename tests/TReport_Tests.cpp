@@ -196,6 +196,16 @@ TEST(Report, sampling_reports_count_tenths_and_the_iterations_left) {
 	    << message.body;
 }
 
+TEST(Report, finished_message_of_a_chain_without_sampling_iterations_says_so) {
+	const diagnostics::TReport none{.phase = TPhase::sampling, .burnin_round = 10, .rows = {}};
+
+	const auto message = report::finished("run", none, 60.0, "/d");
+
+	EXPECT_EQ(message.body, "No sampling iteration was run\n\n"
+	                        "**Finished in 1 min 0 s**\n\n"
+	                        "Output: `/d`");
+}
+
 TEST(Report, finished_message_gives_the_duration_and_the_output_directory) {
 	auto report       = burnin_report(10);
 	report.phase      = TPhase::sampling;
@@ -282,15 +292,6 @@ TEST(Report, long_run_names_keep_the_launch_name_at_their_end) {
 	EXPECT_TRUE(title.starts_with("inference-")) << title;
 	EXPECT_TRUE(title.ends_with("x / tau-0.1 · finished")) << title;
 	EXPECT_LE(width(title), 100u) << title;
-}
-
-TEST(Report, report_without_a_row_does_not_claim_a_clean_run) {
-	TReport report;
-	report.phase = TPhase::sampling;
-
-	const auto body = report::finished("run", report, 1.0, "/d").body;
-
-	EXPECT_EQ(body, "No monitored quantity was recorded\n\n**Finished in 1 s**\n\nOutput: `/d`");
 }
 
 TEST(Report, went_silent_alert_waits_three_report_intervals) {

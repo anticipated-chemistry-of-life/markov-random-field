@@ -12,10 +12,6 @@ using json = nlohmann::json;
 
 namespace {
 
-/// ntfy.sh stores a scheduled message up to about a second after it accepts it. Until then, a
-/// cancellation does not find the message.
-constexpr std::chrono::seconds settle_time{3};
-
 /// Makes one request to `server`. Returns why it failed, or nothing if it succeeded. It never
 /// throws, because the chain must go on whatever happens here.
 template<typename Request> std::string failure_of(const std::string &server, Request request) {
@@ -54,9 +50,29 @@ TNtfyNotifier::TNtfyNotifier(TNtfySettings settings) : _settings(std::move(setti
 	                                     _settings.run_id, ").");
 }
 
-void TNtfyNotifier::send(const report::TMessage &message) const {
+void TNtfyNotifier::send(const report::TMessage &message) {
 	if (_settings.topic.empty()) { return; }
+	if (message.delay.count() == 0) {
+		_post(message);
+		return;
+	}
+	_held = message;
+	send_held_alert();
+}
 
+void TNtfyNotifier::send_held_alert() {
+	if (!_held) { return; }
+	if (_scheduled_at &&
+	    std::chrono::steady_clock::now() - *_scheduled_at < _settings.settle_time) {
+		return;
+	}
+	_post(*_held);
+	// Also after a failure: the server may hold the message even if its answer got lost.
+	_scheduled_at = std::chrono::steady_clock::now();
+	_held.reset();
+}
+
+void TNtfyNotifier::_post(const report::TMessage &message) const {
 	const auto failure = failure_of(_settings.server, [&](httplib::Client &client) {
 		json payload;
 		payload["topic"]    = _settings.topic;
@@ -73,8 +89,6 @@ void TNtfyNotifier::send(const report::TMessage &message) const {
 		}
 		return client.Post("/", payload.dump(), "application/json");
 	});
-	// Also after a failure: the server may hold the message even if its answer got lost.
-	if (message.delay.count() > 0) { _scheduled_at = std::chrono::steady_clock::now(); }
 
 	if (!failure.empty()) {
 		coretools::instances::logfile().warning("Notification '", message.title,
@@ -83,11 +97,12 @@ void TNtfyNotifier::send(const report::TMessage &message) const {
 	}
 }
 
-void TNtfyNotifier::cancel(std::string_view sequence) const {
+void TNtfyNotifier::cancel_silent_alert() {
+	_held.reset();
 	if (!_scheduled_at) { return; }
-	std::this_thread::sleep_until(*_scheduled_at + settle_time);
+	std::this_thread::sleep_until(*_scheduled_at + _settings.settle_time);
 
-	const std::string id = _settings.run_id + "-" + std::string(sequence);
+	const std::string id = _settings.run_id + "-" + std::string(report::silent_sequence);
 	const auto failure   = failure_of(_settings.server, [&](httplib::Client &client) {
 		return client.Delete("/" + _settings.topic + "/" + id);
 	});
