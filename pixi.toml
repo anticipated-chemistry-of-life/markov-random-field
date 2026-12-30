@@ -7,7 +7,8 @@
 #   pixi run run      [PRESET] -- ARGS build, then run acol ARGS
 #   pixi run test     [PRESET] -- ARGS build, then run acol_unitTests ARGS
 #   pixi run fmt-check                 fail if a source file is not clang-format clean
-#   pixi run byte-identity [BASE]      check the chain writes the same bytes as BASE (main)
+#   pixi run byte-identity [BASE]      check the chain writes the same bytes as BASE (main);
+#                                      `-- --allow-extra FILE` accepts a new output file
 #   pixi run worktree PATH [BRANCH] [BASE]  add a worktree that builds offline
 #   pixi run prepare NAME (--taxon TAXON ... | --all) --lotus-only
 #                                      write the inference directory inferences/NAME

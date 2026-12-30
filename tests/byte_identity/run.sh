@@ -31,7 +31,10 @@
 # The base commit is checked out as a detached worktree under build/byte-identity/base and kept
 # there, so a rerun rebuilds only what changed.
 #
-# Usage:  pixi run byte-identity [<base>]      (default base: main)
+# Usage:  pixi run byte-identity [<base>] [-- --allow-extra <file>]...      (default base: main)
+#
+#   --allow-extra  accept an output file that this tree writes and the base does not, for example
+#                  acol_new.tsv. compare.sh does the comparison.
 #
 # Environment:
 #   ACOL_BYTE_IDENTITY_ITERATIONS  chain length  (default 400)
@@ -41,6 +44,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BASE_REF="${1:-main}"
+COMPARE_OPTIONS=("${@:2}")
 ITERATIONS="${ACOL_BYTE_IDENTITY_ITERATIONS:-400}"
 PRESET=release-lsm
 WORKDIR="$ROOT/build/byte-identity"
@@ -129,30 +133,6 @@ rm -rf "$RUNDIR"
 # Compare every file both sides wrote
 # ---------------------------------------------------------------------------
 
-# A file one side wrote and the other did not is a divergence in its own right, so the file lists
-# are compared before the contents. `|| true` keeps `pipefail` from aborting on an empty grep.
-base_list="$(cd "$WORKDIR/out-base" && ls -1 | grep -Ev '\.log$' | sort || true)"
-this_list="$(cd "$WORKDIR/out-this" && ls -1 | grep -Ev '\.log$' | sort || true)"
-if [[ "$base_list" != "$this_list" ]]; then
-    echo "FAIL: the two sides wrote different files" >&2
-    diff <(echo "$base_list") <(echo "$this_list") >&2 || true
-    exit 1
-fi
-if [[ -z "$base_list" ]]; then
-    echo "FAIL: neither side wrote anything to compare" >&2
-    exit 1
-fi
-
-failed=0
-n_files=0
-while IFS= read -r file; do
-    n_files=$((n_files + 1))
-    if ! cmp -s "$WORKDIR/out-base/$file" "$WORKDIR/out-this/$file"; then
-        echo "FAIL: $file differs" >&2
-        diff "$WORKDIR/out-base/$file" "$WORKDIR/out-this/$file" | head -20 >&2 || true
-        failed=1
-    fi
-done <<<"$base_list"
-
-((failed == 0)) || exit 1
-echo "byte-identical: $n_files files, against $BASE_REF (${BASE_COMMIT:0:7})"
+echo "==> comparing against $BASE_REF (${BASE_COMMIT:0:7})"
+"$SCRIPT_DIR/compare.sh" "$WORKDIR/out-base" "$WORKDIR/out-this" \
+    ${COMPARE_OPTIONS[@]+"${COMPARE_OPTIONS[@]}"}
