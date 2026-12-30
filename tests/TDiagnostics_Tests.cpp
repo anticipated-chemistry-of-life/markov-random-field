@@ -200,9 +200,7 @@ struct TCountingChain {
 	TFakeParameter parameter;
 	TRecorder recorder;
 
-	explicit TCountingChain(size_t n_sampling) : recorder(n_sampling, file.path()) {
-		recorder.monitor_parameter("omega", &parameter);
-	}
+	TCountingChain() : recorder(file.path()) { recorder.monitor_parameter("omega", &parameter); }
 
 	const TReport *iterate() {
 		parameter.held += 1.0;
@@ -211,7 +209,7 @@ struct TCountingChain {
 };
 
 TEST(Recorder, a_burnin_report_covers_the_latest_round_only) {
-	TCountingChain chain(100);
+	TCountingChain chain;
 	for (int i = 0; i < 4; ++i) { EXPECT_EQ(chain.iterate(), nullptr); }
 	ASSERT_NE(chain.recorder.end_burnin_round(), nullptr);
 	for (int i = 0; i < 4; ++i) { EXPECT_EQ(chain.iterate(), nullptr); }
@@ -222,14 +220,14 @@ TEST(Recorder, a_burnin_report_covers_the_latest_round_only) {
 	EXPECT_EQ(report->burnin_round, 2u);
 	EXPECT_EQ(report->iterations, 4u);
 	EXPECT_DOUBLE_EQ(report->rows.at(0).summary.mean, 6.5);
-	EXPECT_EQ(chain.recorder.end_burnin(), report);
+	EXPECT_EQ(chain.recorder.end_burnin(100), report);
 }
 
 TEST(Recorder, a_sampling_report_covers_every_iteration_since_the_burnin) {
-	TCountingChain chain(25);
+	TCountingChain chain;
 	chain.iterate();
 	chain.recorder.end_burnin_round();
-	chain.recorder.end_burnin();
+	chain.recorder.end_burnin(25);
 	chain.parameter.held = 0.0;
 
 	std::vector<size_t> covered;
@@ -251,8 +249,8 @@ TEST(Recorder, a_sampling_report_covers_every_iteration_since_the_burnin) {
 }
 
 TEST(Recorder, a_chain_of_fewer_than_ten_iterations_reports_once_per_iteration) {
-	TCountingChain chain(3);
-	EXPECT_EQ(chain.recorder.end_burnin(), nullptr);
+	TCountingChain chain;
+	EXPECT_EQ(chain.recorder.end_burnin(3), nullptr);
 
 	std::vector<size_t> covered;
 	for (int i = 0; i < 3; ++i) {
@@ -268,14 +266,14 @@ TEST(Recorder, the_file_has_a_row_per_report_and_monitored_quantity) {
 	TFakeParameter omega{.held = 0.25};
 	TFakeParameter fixed{.updated = false, .held = 2.0};
 	{
-		TRecorder recorder(1, file.path());
+		TRecorder recorder(file.path());
 		recorder.monitor("field_ones", TKind::field_count, [] { return 4199876.0; }, true);
 		recorder.monitor_parameter("omega", &omega);
 		recorder.monitor_parameter("epsilon", &fixed);
 		recorder.record();
 		recorder.record();
 		recorder.end_burnin_round();
-		recorder.end_burnin();
+		recorder.end_burnin(1);
 		recorder.record();
 		recorder.finish();
 	}

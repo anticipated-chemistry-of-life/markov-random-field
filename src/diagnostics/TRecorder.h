@@ -45,7 +45,8 @@ private:
 	};
 
 	std::vector<TQuantity> _quantities;
-	size_t _n_sampling_iterations;
+	/// Set when sampling starts.
+	size_t _n_sampling_iterations = 0;
 	std::string _filename;
 	coretools::TOutputFile _file;
 
@@ -62,8 +63,7 @@ private:
 
 public:
 	/// The file opens with the first report, so a run that records nothing writes none.
-	TRecorder(size_t n_sampling_iterations, std::string filename)
-	    : _n_sampling_iterations(n_sampling_iterations), _filename(std::move(filename)) {}
+	explicit TRecorder(std::string filename) : _filename(std::move(filename)) {}
 
 	/// Adds a monitored quantity. `read` gives its value at the current iteration. `held` says
 	/// that the run holds what it counts.
@@ -87,9 +87,9 @@ public:
 	/// iterations.
 	const TReport *end_burnin_round();
 
-	/// Starts the sampling stretch. Returns the report of the last burn-in round, or nullptr if
-	/// the chain has none.
-	const TReport *end_burnin();
+	/// Starts the sampling stretch, which runs for `n_sampling_iterations`. Returns the report of
+	/// the last burn-in round, or nullptr if the chain has none.
+	const TReport *end_burnin(size_t n_sampling_iterations);
 
 	/// Reports every sampling iteration. It has no rows if there was none.
 	const TReport &finish();

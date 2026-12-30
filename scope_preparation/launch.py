@@ -8,6 +8,7 @@ import signal
 import subprocess
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 from scope_preparation import ntfy, settings
@@ -109,23 +110,42 @@ def _build(preset: str) -> Path:
     return settings.REPOSITORY / "build" / preset / "acol"
 
 
-def _run_name(inference: str, launch: str) -> str:
-    """The name of a launch in the titles of its notifications."""
-    return f"{inference} / {launch}"
+@dataclass(frozen=True)
+class _Notification:
+    """Where a launch and its `acol` send their notifications, and under which name and id."""
+
+    server: str
+    topic: str
+    run_name: str
+    run_id: str
+
+    def acol_options(self) -> dict[str, str]:
+        return {
+            "ntfy_topic": self.topic,
+            "ntfy_server": self.server,
+            "run_name": self.run_name,
+            "run_id": self.run_id,
+        }
+
+    @property
+    def silent_alert(self) -> str:
+        """The sequence id of the "went silent" alert, which `acol` schedules
+        (src/ntfy/report.h)."""
+        return f"{self.run_id}-silent"
 
 
-def _notification_options(inference: str, launch: str) -> dict[str, str]:
-    """The options that make `acol` notify the topic. Without a topic there are none."""
+def _notification(inference: str, launch: str) -> _Notification | None:
+    """The notification settings of a launch. Without a topic there are none."""
     topic = settings.ntfy_topic()
     if topic is None:
-        return {}
-    return {
-        "ntfy_topic": topic,
-        "ntfy_server": settings.ntfy_server(),
-        "run_name": _run_name(inference, launch),
+        return None
+    return _Notification(
+        server=settings.ntfy_server(),
+        topic=topic,
+        run_name=f"{inference} / {launch}",
         # Keeps the notifications of two launches on one topic apart.
-        "run_id": uuid.uuid4().hex,
-    }
+        run_id=uuid.uuid4().hex,
+    )
 
 
 def _last_log_line(path: Path) -> str | None:
@@ -149,26 +169,16 @@ def _last_log_line(path: Path) -> str | None:
     return None
 
 
-def _silent_alert(notification: dict[str, str]) -> str:
-    """The sequence id of the "went silent" alert, which `acol` schedules (src/ntfy/report.h)."""
-    return f"{notification['run_id']}-silent"
-
-
-def _cancel_silent_alert(notification: dict[str, str]) -> None:
+def _cancel_silent_alert(notification: _Notification | None) -> None:
     """Delete the "went silent" alert of an `acol` that the user stopped."""
-    if not notification:
+    if notification is None:
         return
     print("Cancelling the 'went silent' alert.", flush=True)
-    time.sleep(ntfy.SETTLE_SECONDS)
-    ntfy.cancel(
-        notification["ntfy_server"],
-        notification["ntfy_topic"],
-        _silent_alert(notification),
-    )
+    ntfy.cancel(notification.server, notification.topic, notification.silent_alert)
 
 
 def _alert_crash(
-    notification: dict[str, str], failure: _CommandFailed, log: Path
+    notification: _Notification | None, failure: _CommandFailed, log: Path
 ) -> None:
     """Tell the topic that `acol` crashed. Without a topic, nothing is sent. The alert
     replaces the "went silent" alert.
@@ -176,21 +186,20 @@ def _alert_crash(
     `launch` does this and not `acol`, which cannot report a segmentation fault or an
     out-of-memory kill.
     """
-    if not notification:
+    if notification is None:
         return
     body = failure.summary
     line = _last_log_line(log)
     if line is not None:
         body += f"\nLast log line: {line}"
-    time.sleep(ntfy.SETTLE_SECONDS)
-    ntfy.publish(
-        notification["ntfy_server"],
-        notification["ntfy_topic"],
-        title=f"{notification['run_name']} · crashed",
+    ntfy.replace(
+        notification.server,
+        notification.topic,
+        notification.silent_alert,
+        title=f"{notification.run_name} · crashed",
         message=body,
         priority=ntfy.HIGH_PRIORITY,
         tags=["rotating_light"],
-        sequence_id=_silent_alert(notification),
     )
 
 
@@ -203,7 +212,7 @@ def acol_arguments(
     seed: int | None,
     tau: float | None,
     rho: float | None,
-    notification: dict[str, str],
+    notification: _Notification | None,
 ) -> list[str]:
     """The arguments of `acol`. Every path is absolute, because `acol` records them.
 
@@ -226,7 +235,7 @@ def acol_arguments(
         # Without these two, `acol` takes every core and draws its own seed.
         "numThreads": threads,
         "fixedSeed": seed,
-        **notification,
+        **({} if notification is None else notification.acol_options()),
     }
     arguments = ["infer"]
     for name, value in options.items():
@@ -271,7 +280,7 @@ def launch(
         directory.rmdir()
         raise
 
-    notification = _notification_options(inference, directory.name)
+    notification = _notification(inference, directory.name)
     arguments = acol_arguments(
         inference,
         directory,

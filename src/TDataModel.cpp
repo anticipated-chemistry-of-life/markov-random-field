@@ -35,13 +35,10 @@ TDataModel::TDataModel(std::vector<std::unique_ptr<TTree>> &trees, const TDataSo
       _contamination_proba(sources.contamination_proba),
 #endif
       _prefix(std::move(prefix)), _simulate(simulate),
-      _notifier({ProgramOptions::NTFY_SERVER, ProgramOptions::NTFY_TOPIC,
+      _reporter({ProgramOptions::NTFY_SERVER, ProgramOptions::NTFY_TOPIC,
 	             ProgramOptions::RUN_NAME.empty() ? _prefix : ProgramOptions::RUN_NAME,
-	             ProgramOptions::RUN_ID}),
-      // stattools runs the chain, so this reads the chain length as stattools does.
-      _recorder(
-          static_cast<size_t>(coretools::instances::parameters().get<double>("iterations", 100000)),
-          _prefix + "_diagnostics.tsv"),
+	             ProgramOptions::RUN_ID},
+	            _prefix + "_diagnostics.tsv"),
       _mean_log_nu(mean_log_nu), _var_log_nu(var_log_nu) {
 
 	// Tell stattools which parameters hang off this box. Only the compiled-in sources contribute.
@@ -77,12 +74,11 @@ void TDataModel::initialize() {
 
 	for (auto &it : _markov_field_stattools_param) { it->initStorage(this, {0}); }
 
-	if (!_simulate) { _notifier.send(report::started(_run_facts())); }
+	if (!_simulate) { _reporter.started(_run_facts()); }
 }
 
 report::TRunFacts TDataModel::_run_facts() const {
 	report::TRunFacts run;
-	run.name = _notifier.run_name();
 	for (const auto &tree : _trees) {
 		run.trees.push_back({tree->get_tree_name(), tree->get_number_of_leaves()});
 	}
@@ -98,13 +94,9 @@ report::TRunFacts TDataModel::_run_facts() const {
 	    report::TMassSpecFacts{_msms_data.number_of_runs(), _msms_data.number_of_features(),
 		                       ProgramOptions::MS_OUTSIDE_RATE, ProgramOptions::MS_UNKNOWN_RATE};
 #endif
-	const auto chain      = _chain_length();
-	run.iterations        = chain.sampling_iterations;
-	run.burnin_rounds     = chain.burnin_rounds;
-	run.burnin_iterations = chain.burnin_iterations;
-	run.threads           = ProgramOptions::NUMBER_OF_THREADS;
-	run.seed              = coretools::instances::randomGenerator().getSeed();
-	run.commit            = ACOL_COMMIT;
+	run.threads = ProgramOptions::NUMBER_OF_THREADS;
+	run.seed    = coretools::instances::randomGenerator().getSeed();
+	run.commit  = ACOL_COMMIT;
 	return run;
 }
 
@@ -128,13 +120,14 @@ void TDataModel::guessInitialValues() {
 	// Only an inference gets here, and every parameter knows by now whether it is updated.
 	_monitor_quantities();
 	// The chain starts next.
-	_lap_start = std::chrono::steady_clock::now();
+	_reporter.start_clock();
 }
 
 void TDataModel::_monitor_quantities() {
 	const auto &counters = _markov_field.get_link_counters();
+	auto &recorder       = _reporter.recorder();
 	// --Y.update false holds the ones in the field. --Z.update false holds both tree fields.
-	_recorder.monitor(
+	recorder.monitor(
 	    "field_ones", diagnostics::TKind::field_count,
 	    [&counters] {
 		    size_t n = 0;
@@ -144,25 +137,25 @@ void TDataModel::_monitor_quantities() {
 		    return static_cast<double>(n);
 	    },
 	    ProgramOptions::FIX_Y);
-	_recorder.monitor(
+	recorder.monitor(
 	    "leaf_pairs_bucket2", diagnostics::TKind::field_count,
 	    [&counters] {
 		    return static_cast<double>(counters.count(2, false) + counters.count(2, true));
 	    },
 	    ProgramOptions::FIX_Z);
 
-	_recorder.monitor_parameter(_omega->name(), _omega);
-#define ACOL_MONITOR_DATA_SOURCE(member, Type) _##member.monitor(_recorder);
+	recorder.monitor_parameter(_omega->name(), _omega);
+#define ACOL_MONITOR_DATA_SOURCE(member, Type) _##member.monitor(recorder);
 	ACOL_DATA_SOURCES(ACOL_MONITOR_DATA_SOURCE)
 #undef ACOL_MONITOR_DATA_SOURCE
 #ifdef USE_MS_DATA
-	_msms_data.monitor(_recorder);
+	_msms_data.monitor(recorder);
 #endif
 	for (const auto &parameter : _mean_log_nu) {
-		_recorder.monitor_parameter(parameter->name(), parameter.get());
+		recorder.monitor_parameter(parameter->name(), parameter.get());
 	}
 	for (const auto &parameter : _var_log_nu) {
-		_recorder.monitor_parameter(parameter->name(), parameter.get());
+		recorder.monitor_parameter(parameter->name(), parameter.get());
 	}
 }
 
@@ -191,29 +184,7 @@ void TDataModel::update_markov_field() {
 	// Counted on the iterations the posterior of Y counts, once the assignments have moved.
 	_msms_data.count_assignments(iteration);
 #endif
-	if (const auto *report = _recorder.record()) {
-		_end_lap(report->iterations - _reported_sampling_iterations);
-		_reported_sampling_iterations = report->iterations;
-		_notifier.send(report::routine(_notifier.run_name(), *report, _chain_length(),
-		                               _seconds_per_iteration));
-		_notifier.send(report::went_silent(_notifier.run_name(), _latest_report_interval));
-	}
-}
-
-void TDataModel::_end_lap(size_t iterations) {
-	const auto now          = std::chrono::steady_clock::now();
-	_latest_report_interval = now - _lap_start;
-	_lap_start              = now;
-	_seconds_per_iteration  = _latest_report_interval.count() / static_cast<double>(iterations);
-}
-
-report::TChainLength TDataModel::_chain_length() {
-	// stattools has read these three and stored the default of each one not given, so they are
-	// the numbers the chain runs. It reads them as doubles, to allow for '1e4'.
-	const auto &parameters = coretools::instances::parameters();
-	return {static_cast<size_t>(parameters.get<double>("numBurnin")),
-	        static_cast<size_t>(parameters.get<double>("burnin")),
-	        static_cast<size_t>(parameters.get<double>("iterations"))};
+	_reporter.iteration_finished();
 }
 
 TCompiledBlockData TDataModel::begin_block_update() {
@@ -333,29 +304,12 @@ void TDataModel::burninHasFinished() {
 #ifdef USE_MS_DATA
 	_msms_data.burnin_has_finished();
 #endif
-	if (const auto *report = _recorder.end_burnin()) {
-		_notifier.send(report::burnin_finished(_notifier.run_name(), *report, _chain_length(),
-		                                       _seconds_per_iteration));
-		_notifier.send(report::went_silent_after_burnin(_notifier.run_name(),
-		                                                _latest_report_interval,
-		                                                _seconds_per_iteration, _chain_length()));
-	}
-	// Sampling starts next.
-	_lap_start = std::chrono::steady_clock::now();
+	_reporter.burnin_finished();
 }
 
 void TDataModel::oneBurninHasFinished() {
 	_markov_field.oneBurninHasFinished();
-	if (const auto *report = _recorder.end_burnin_round()) {
-		_end_lap(report->iterations);
-		const auto chain = _chain_length();
-		// The last round is reported by the message that the burn-in finished.
-		if (report->burnin_round < chain.burnin_rounds) {
-			_notifier.send(
-			    report::routine(_notifier.run_name(), *report, chain, _seconds_per_iteration));
-			_notifier.send(report::went_silent(_notifier.run_name(), _latest_report_interval));
-		}
-	}
+	_reporter.burnin_round_finished();
 }
 
 void TDataModel::MCMCHasFinished() {
@@ -363,5 +317,5 @@ void TDataModel::MCMCHasFinished() {
 #ifdef USE_MS_DATA
 	_msms_data.write_assignment_posterior(_prefix);
 #endif
-	_final_report = _recorder.finish();
+	_reporter.chain_finished();
 }

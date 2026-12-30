@@ -83,11 +83,11 @@ void TNtfyNotifier::send(const report::TMessage &message) const {
 	}
 }
 
-void TNtfyNotifier::cancel(std::string_view sequence) const {
+void TNtfyNotifier::cancel_silent_alert() const {
 	if (!_scheduled_at) { return; }
 	std::this_thread::sleep_until(*_scheduled_at + settle_time);
 
-	const std::string id = _settings.run_id + "-" + std::string(sequence);
+	const std::string id = _settings.run_id + "-" + std::string(report::silent_sequence);
 	const auto failure   = failure_of(_settings.server, [&](httplib::Client &client) {
 		return client.Delete("/" + _settings.topic + "/" + id);
 	});
