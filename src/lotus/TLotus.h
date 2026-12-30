@@ -20,7 +20,6 @@
 #include "data_sources/data_source.h"
 #include "lotus/TLotusMath.h"
 #include "lotus/block_pass.h"
-#include "ntfy/TNtfyNotifier.h"
 #include "stattools/ParametersObservations/TParameter.h"
 #include "storages/TSparse.h"
 #include "storages/storage_backend.h"
@@ -138,11 +137,9 @@ public:
 
 	[[nodiscard]] const TSparseBinary &get_L() const { return _L; }
 	[[nodiscard]] std::vector<std::string> tree_names() const;
-	[[nodiscard]] std::vector<TNtfyNotifier::ParamStats> gamma_stats() const;
-	[[nodiscard]] TNtfyNotifier::ParamStats error_rate_stats() const;
 
 	/// Satisfies DataSource.
-	void contribute_stats(TNotifierStats &stats) const;
+	void monitor(diagnostics::TRecorder &recorder) const;
 
 	static std::string get_filename_lotus() { return ProgramOptions::LOTUS_FILENAME; }
 };

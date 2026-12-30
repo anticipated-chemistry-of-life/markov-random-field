@@ -60,19 +60,6 @@ std::vector<std::string> TLotus::tree_names() const {
 	return names;
 }
 
-std::vector<TNtfyNotifier::ParamStats> TLotus::gamma_stats() const {
-	std::vector<TNtfyNotifier::ParamStats> stats;
-	stats.reserve(_trees.size());
-	for (size_t i = 0; i < _trees.size(); ++i) {
-		stats.push_back({_gamma->mean(i), _gamma->var(i), _gamma->sd(i)});
-	}
-	return stats;
-}
-
-TNtfyNotifier::ParamStats TLotus::error_rate_stats() const {
-	return {_error_rate->mean(0), _error_rate->var(0), _error_rate->sd(0)};
-}
-
 double TLotus::ll_ratio_after_parameter_move() {
 	// One function for both gamma and the error rate: the reporting model is built from both, so a
 	// move on either replaces it wholesale. Neither moves the field, so the present cells the last
@@ -190,10 +177,11 @@ void TLotus::write_simulated(const std::string &prefix) const {
 	}
 }
 
-void TLotus::contribute_stats(TNotifierStats &stats) const {
-	stats.dim_names   = tree_names();
-	stats.gamma_stats = gamma_stats();
-	stats.scalar_stats.push_back({"epsilon", error_rate_stats()});
+void TLotus::monitor(diagnostics::TRecorder &recorder) const {
+	for (size_t i = 0; i < _trees.size(); ++i) {
+		recorder.monitor_parameter(_gamma->name() + "_" + _trees[i]->get_tree_name(), _gamma, i);
+	}
+	recorder.monitor_parameter(_error_rate->name(), _error_rate);
 }
 
 #endif // USE_LOTUS

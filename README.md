@@ -281,6 +281,26 @@ time names it.
 [model_validation/README.md](model_validation/README.md#inputs-for-real-data) says how to choose τ
 and where the priors come from.
 
+### The diagnostics file
+
+Every `acol infer` run writes `<prefix>_diagnostics.tsv`, with a report after each burn-in round and
+after each tenth of the sampling iterations. A report has one row per **monitored quantity**: the
+scalar parameters that the run updates, the number of ones in the field (`field_ones`) and the
+number of leaf pairs in bucket 2 (`leaf_pairs_bucket2`).
+
+| Column | Meaning |
+| --- | --- |
+| `phase` | `burnin` or `sampling` |
+| `burnin_round` | the burn-in round, counted from 1; `NA` in a sampling report |
+| `iterations` | the number of iterations that the report covers |
+| `quantity` | the name of the monitored quantity |
+| `mean`, `sd` | over those iterations |
+| `move_rate` | the fraction of the iterations at which a parameter changed its value; `NA` for the two field quantities |
+
+A burn-in report covers its own round only. A sampling report covers every iteration since the
+burn-in. A value that cannot be computed is `NA`. The file holds no timing, so identical chains
+write identical files. `simulate` does not write it.
+
 ### Annotating the posterior
 
 ```bash
