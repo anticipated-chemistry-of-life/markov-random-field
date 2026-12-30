@@ -3,7 +3,12 @@
 import json
 import os
 import re
+import signal
+import socket
+import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -11,14 +16,30 @@ from click.testing import CliRunner
 
 from scope_preparation.cli import cli
 
-# Records every call. `FAKE_BUILD_STATUS` and `FAKE_ACOL_STATUS` set the exit status.
+# Records every call. `FAKE_BUILD_STATUS` and `FAKE_ACOL_STATUS` set the exit status. A negative
+# status ends the fake by that signal, as `pixi run` ends when its program dies by one.
+# `acol` copies `FAKE_ACOL_LOG` to its log. `FAKE_CTRL_C` interrupts the whole
+# process group, as a terminal does, and outlives the interrupt to exit with the status.
 FAKE_PIXI = f"""#!{sys.executable}
-import json, os, sys
+import json, os, signal, sys
 
 with open(os.environ["FAKE_PIXI_LOG"], "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\\n")
 status = "FAKE_ACOL_STATUS" if "infer" in sys.argv else "FAKE_BUILD_STATUS"
-sys.exit(int(os.environ.get(status, "0")))
+if "infer" in sys.argv:
+    if "FAKE_ACOL_LOG" in os.environ:
+        with open(sys.argv[sys.argv.index("--out") + 1] + ".log", "wb") as log:
+            with open(os.environ["FAKE_ACOL_LOG"], "rb") as content:
+                log.write(content.read())
+    if "FAKE_CTRL_C" in os.environ:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        os.killpg(0, signal.SIGINT)
+status = int(os.environ.get(status, "0"))
+if status < 0:
+    if -status != signal.SIGKILL:
+        signal.signal(-status, signal.SIG_DFL)
+    os.kill(os.getpid(), -status)
+sys.exit(status)
 """
 
 LOTUS_ONLY = {
@@ -56,6 +77,7 @@ def launch(tmp_path):
 
     run.inference = inferences / "rosaceae"
     run.launches = inferences / "rosaceae" / "launches"
+    run.env = env
     run.calls = lambda: (
         [json.loads(line) for line in log.read_text().splitlines()]
         if log.exists()
@@ -302,3 +324,185 @@ def test_the_ntfy_server_can_be_overridden(launch):
 
     assert result.exit_code == 0, result.output
     assert _options(launch.calls()[-1])["--ntfy_server"] == "http://127.0.0.1:8080"
+
+
+class _Ntfy(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.server.messages.append(json.loads(body))
+        self.send_response(self.server.status)
+        self.end_headers()
+
+    def log_message(self, *arguments):
+        pass
+
+
+@pytest.fixture
+def ntfy(launch, monkeypatch):
+    """A local server in place of ntfy, which `launch` is pointed at."""
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Ntfy)
+    server.messages = []
+    server.status = 200
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    launch.env["ACOL_NTFY_TOPIC"] = "my-topic"
+    launch.env["ACOL_NTFY_SERVER"] = f"http://127.0.0.1:{server.server_port}"
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def acol_log(tmp_path):
+    """A file with the content of the log that the fake `acol` writes."""
+
+    def write(content: str | bytes) -> str:
+        path = tmp_path / "fake_acol.log"
+        path.write_bytes(content.encode() if isinstance(content, str) else content)
+        return str(path)
+
+    return write
+
+
+def test_a_failing_acol_sends_one_alert_with_its_status_and_last_log_line(
+    launch, ntfy, acol_log
+):
+    log = "- Running MCMC chain:\n\nERROR: the tree is empty\n   - \x1b[31macol stopped\x1b[0m\n\n"
+
+    result = launch(
+        "rosaceae", "--launch", "pilot", FAKE_ACOL_STATUS="3", FAKE_ACOL_LOG=acol_log(log)
+    )
+
+    assert result.exit_code == 1, result.output
+    [alert] = ntfy.messages
+    assert alert["topic"] == "my-topic"
+    assert alert["title"] == "rosaceae / pilot · crashed"
+    assert alert["priority"] == 4
+    assert alert["message"] == "acol failed with exit status 3.\nLast log line: acol stopped"
+
+
+@pytest.mark.parametrize(
+    "number, name",
+    [(signal.SIGSEGV, "SIGSEGV"), (signal.SIGKILL, "SIGKILL")],
+)
+def test_an_acol_killed_by_a_signal_sends_the_alert(launch, ntfy, acol_log, number, name):
+    result = launch(
+        "rosaceae", "--launch", "pilot",
+        FAKE_ACOL_STATUS=str(-number), FAKE_ACOL_LOG=acol_log("burn-in 3\n"),
+    )  # fmt: skip
+
+    assert result.exit_code == 1, result.output
+    [alert] = ntfy.messages
+    assert alert["message"] == f"acol was killed by {name}.\nLast log line: burn-in 3"
+
+
+@pytest.mark.parametrize("log", [None, "", "\n  \n\x1b[0m\n"])
+def test_an_alert_without_a_log_line_gives_the_status_alone(launch, ntfy, acol_log, log):
+    fake = {} if log is None else {"FAKE_ACOL_LOG": acol_log(log)}
+
+    launch("rosaceae", "--launch", "pilot", FAKE_ACOL_STATUS="3", **fake)
+
+    [alert] = ntfy.messages
+    assert alert["message"] == "acol failed with exit status 3."
+
+
+@pytest.mark.parametrize(
+    "log",
+    [b"first\n" + b"x" * 200_000, b"first\n" + "ρ".encode() * 5_000, b"\xff\xfe" * 5_000],
+)
+def test_a_long_or_undecodable_last_line_keeps_the_alert_within_the_limit(
+    launch, ntfy, acol_log, log
+):
+    launch(
+        "rosaceae", "--launch", "pilot", FAKE_ACOL_STATUS="3", FAKE_ACOL_LOG=acol_log(log)
+    )
+
+    [alert] = ntfy.messages
+    assert alert["message"].startswith("acol failed with exit status 3.\nLast log line: ")
+    assert alert["message"].endswith("…")
+    # ntfy turns a longer message into an attachment.
+    assert len(alert["message"].encode()) < 4096
+
+
+def test_a_successful_launch_sends_no_alert(launch, ntfy):
+    result = launch("rosaceae", "--launch", "pilot")
+
+    assert result.exit_code == 0, result.output
+    assert ntfy.messages == []
+
+
+def test_a_failed_build_and_a_refused_launch_send_nothing(launch, ntfy):
+    build = launch("rosaceae", "--launch", "pilot", FAKE_BUILD_STATUS="1")
+    refused = launch("rosaceae", "--tau", "0.1")
+
+    assert (build.exit_code, refused.exit_code) == (1, 1)
+    assert ntfy.messages == []
+
+
+def test_without_a_topic_a_crash_sends_nothing(launch, ntfy):
+    result = launch("rosaceae", FAKE_ACOL_STATUS="3", ACOL_NTFY_TOPIC=None)
+
+    assert result.exit_code == 1
+    assert ntfy.messages == []
+
+
+@pytest.mark.parametrize("status", [403, 500, 302])
+def test_a_rejected_alert_is_a_warning(launch, ntfy, status):
+    ntfy.status = status
+
+    result = launch("rosaceae", "--launch", "pilot", FAKE_ACOL_STATUS="3")
+
+    assert result.exit_code == 1
+    assert "WARNING" in result.output
+    assert f"HTTP status {status}" in result.output
+    assert "status 3" in result.output
+
+
+def _closed_port() -> str:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return f"http://127.0.0.1:{probe.getsockname()[1]}"
+
+
+@pytest.mark.parametrize("server", [_closed_port(), "no-scheme"])
+def test_an_unreachable_server_is_a_warning(launch, ntfy, server):
+    result = launch(
+        "rosaceae", "--launch", "pilot", FAKE_ACOL_STATUS="3", ACOL_NTFY_SERVER=server
+    )
+
+    assert result.exit_code == 1
+    assert "WARNING" in result.output
+    assert "'acol' failed with exit status 3" in result.output
+
+
+def _launch_in_its_own_process_group(launch, **fake) -> subprocess.CompletedProcess:
+    env = {**os.environ, **launch.env, **fake}
+    return subprocess.run(
+        [sys.executable, "-m", "scope_preparation.cli", "launch", "rosaceae"],
+        cwd=REPOSITORY,
+        env={name: value for name, value in env.items() if value is not None},
+        start_new_session=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+# `acol` dies by the interrupt, or fails before `launch` handles its own.
+@pytest.mark.parametrize("status", [-signal.SIGINT, -signal.SIGABRT, 1])
+def test_ctrl_c_sends_nothing(launch, ntfy, status):
+    result = _launch_in_its_own_process_group(
+        launch, FAKE_CTRL_C="1", FAKE_ACOL_STATUS=str(status)
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert "Aborted" in result.stderr
+    assert ntfy.messages == []
+
+
+def test_an_acol_that_is_interrupted_alone_sends_nothing(launch, ntfy):
+    result = launch("rosaceae", FAKE_ACOL_STATUS=str(-signal.SIGINT))
+
+    assert result.exit_code == 1
+    assert ntfy.messages == []

@@ -2,12 +2,15 @@
 
 import fcntl
 import itertools
+import os
+import re
+import signal
 import subprocess
 import time
 import uuid
 from pathlib import Path
 
-from scope_preparation import settings
+from scope_preparation import ntfy, settings
 
 DEFAULT_ITERATIONS = 10_000
 # The unknown rate rho is an input, not an estimate (ADR-0018). The evidence ratios already hold
@@ -18,10 +21,29 @@ BUILD_ENVIRONMENT = "default"
 # Release builds, without and with mass-spec data.
 LOTUS_ONLY_PRESET = "release-l"
 MASS_SPEC_PRESET = "release-lm"
+# How much of the end of a log is read, and how much of its last line an alert quotes. ntfy
+# turns a message of 4,096 bytes into an attachment, and a character takes up to 4 bytes.
+LOG_TAIL_BYTES = 65_536
+LOG_LINE_CHARACTERS = 500
 
 
 class LaunchError(Exception):
     """A launch that was refused, or a build or chain that failed."""
+
+
+class _CommandFailed(LaunchError):
+    """A command under `pixi run` that did not succeed."""
+
+    def __init__(self, name: str, status: int):
+        # `pixi run` ends by the signal that ended its command, which gives a negative status.
+        end = (
+            f"was killed by {signal.Signals(-status).name}"
+            if status < 0
+            else f"failed with exit status {status}"
+        )
+        super().__init__(f"'{name}' {end}")
+        self.status = status
+        self.summary = f"{name} {end}."
 
 
 def _prepared(inference: str) -> dict:
@@ -75,7 +97,7 @@ def _pixi_run(*command: str, cwd: Path) -> None:
         cwd=cwd,
     ).returncode
     if status != 0:
-        raise LaunchError(f"'{Path(command[0]).name}' failed with status {status}")
+        raise _CommandFailed(Path(command[0]).name, status)
 
 
 def _build(preset: str) -> Path:
@@ -87,6 +109,11 @@ def _build(preset: str) -> Path:
     return settings.REPOSITORY / "build" / preset / "acol"
 
 
+def _run_name(inference: str, launch: str) -> str:
+    """The name of a launch in the titles of its notifications."""
+    return f"{inference} / {launch}"
+
+
 def _notification_options(inference: str, launch: str) -> dict[str, str]:
     """The options that make `acol` notify the topic. Without a topic there are none."""
     topic = settings.ntfy_topic()
@@ -95,10 +122,56 @@ def _notification_options(inference: str, launch: str) -> dict[str, str]:
     return {
         "ntfy_topic": topic,
         "ntfy_server": settings.ntfy_server(),
-        "run_name": f"{inference} / {launch}",
+        "run_name": _run_name(inference, launch),
         # Keeps the notifications of two launches on one topic apart.
         "run_id": uuid.uuid4().hex,
     }
+
+
+def _last_log_line(path: Path) -> str | None:
+    """The last line with text of the log at `path`, without colour and indentation."""
+    try:
+        with path.open("rb") as log:
+            log.seek(max(0, log.seek(0, os.SEEK_END) - LOG_TAIL_BYTES))
+            tail = log.read().decode(errors="replace")
+    except OSError:
+        return None
+    for line in reversed(tail.splitlines()):
+        # Terminal escape sequences, then any other character that does not print.
+        line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)
+        line = "".join(c for c in line if c.isprintable() or c == "\t").strip()
+        # The list and conclusion symbols of the log of `acol`.
+        line = line.removeprefix("- ").removeprefix("-> ")
+        if line:
+            if len(line) > LOG_LINE_CHARACTERS:
+                line = line[:LOG_LINE_CHARACTERS] + "…"
+            return line
+    return None
+
+
+def _alert_crash(run_name: str, failure: _CommandFailed, log: Path) -> None:
+    """Tell the topic that `acol` crashed. Without a topic, nothing is sent.
+
+    `launch` does this and not `acol`, which cannot report a segmentation fault or an
+    out-of-memory kill.
+    """
+    topic = settings.ntfy_topic()
+    # An interrupt is the user stopping the launch, not a crash. Ctrl-C also reaches `launch`,
+    # which may see that `acol` ended before it sees its own interrupt.
+    if topic is None or failure.status == -signal.SIGINT:
+        return
+    body = failure.summary
+    line = _last_log_line(log)
+    if line is not None:
+        body += f"\nLast log line: {line}"
+    ntfy.publish(
+        settings.ntfy_server(),
+        topic,
+        title=f"{run_name} · crashed",
+        message=body,
+        priority=ntfy.HIGH_PRIORITY,
+        tags=["rotating_light"],
+    )
 
 
 def acol_arguments(
@@ -193,6 +266,11 @@ def launch(
         },
     )
     print(f"Launching in {directory}", flush=True)
-    _pixi_run(str(acol), *arguments, cwd=directory)
+    try:
+        _pixi_run(str(acol), *arguments, cwd=directory)
+    except _CommandFailed as failure:
+        log = directory / f"{settings.OUTPUT_PREFIX}.log"
+        _alert_crash(_run_name(inference, directory.name), failure, log)
+        raise
     print(f"Finished {directory}")
     return directory
