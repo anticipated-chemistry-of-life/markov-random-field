@@ -1,6 +1,8 @@
 #pragma once
 
-/// Turns run facts into a message for ntfy. It sends nothing (ntfy/TNtfyNotifier.h sends).
+/// Turns run facts and diagnostics into a message for ntfy. It sends nothing
+/// (ntfy/TNtfyNotifier.h sends).
+#include "diagnostics/TRecorder.h"
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -49,9 +51,33 @@ struct TRunFacts {
 	std::string commit;
 };
 
-/// The title of every message: the run name, then what the message reports.
+/// The length of the chain, which says how much of it is left.
+struct TChainLength {
+	size_t burnin_rounds       = 0;
+	size_t burnin_iterations   = 0;
+	size_t sampling_iterations = 0;
+};
+
+/// The title of every message: the run name, then what the message reports. A very long run name
+/// loses its middle.
 [[nodiscard]] std::string title(std::string_view run_name, std::string_view phase);
 
 [[nodiscard]] TMessage started(const TRunFacts &run);
+
+// Every body below is Markdown, names the problems first and stays under ntfy's 4,096 bytes.
+// `seconds_per_iteration` is the speed of the latest burn-in round or tenth of sampling.
+
+/// The report of a burn-in round, or of a tenth of sampling. Each one replaces the one before it.
+[[nodiscard]] TMessage routine(std::string_view run_name, const diagnostics::TReport &report,
+                               const TChainLength &chain, double seconds_per_iteration);
+
+/// The report of the last burn-in round, in place of that round's routine report.
+[[nodiscard]] TMessage burnin_finished(std::string_view run_name,
+                                       const diagnostics::TReport &report,
+                                       const TChainLength &chain, double seconds_per_iteration);
+
+/// The report of every sampling iteration, for when the outputs are written.
+[[nodiscard]] TMessage finished(std::string_view run_name, const diagnostics::TReport &report,
+                                double total_seconds, std::string_view output_directory);
 
 } // namespace report

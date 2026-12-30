@@ -84,8 +84,8 @@ const TReport &TRecorder::_make_report() {
 	_report.iterations   = _length;
 	_report.rows.clear();
 	for (const auto &quantity : _quantities) {
-		_report.rows.push_back(
-		    {quantity.name, summarize(quantity.values, quantity.kind, _phase), quantity.held});
+		_report.rows.push_back({quantity.name, summarize(quantity.values, quantity.kind, _phase),
+		                        quantity.held, quantity.kind});
 	}
 	_has_report = true;
 	_write_report();

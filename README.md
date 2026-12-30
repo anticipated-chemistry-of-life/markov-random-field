@@ -346,9 +346,28 @@ commit those files.
 
 Each title starts with the run name, `rosaceae / tau-0.1` for the launch above. The messages are:
 
-- a start message, with the size of the trees, the data, the chain length, the seed and the commit,
-- the mean and sd of each monitored quantity after each burn-in round, after the burn-in and at the
-  end.
+| Message | When | Priority | Notification |
+| --- | --- | --- | --- |
+| Started | before the first iteration | default | its own |
+| Routine report | each burn-in round but the last; each tenth of sampling but the last | low | one per run, updated in place |
+| Burn-in finished | after the last round, in place of that round's report | default; high if anything is flagged | its own |
+| Finished | after the output files are written | default; high if anything is flagged | its own |
+
+The start message gives the size of the trees, the data, the chain length, the seed and the commit.
+Each other message names the flagged quantities first, then the time left, from the speed of the
+latest burn-in round or tenth of sampling. The finished message gives the total duration and the
+output directory instead. Two tables follow:
+
+- the trend of each monitored quantity over the iterations of the report, with its split R-hat (R̂),
+  effective sample size (ESS) and move rate. `–` marks a value that was not computed, and `held` a
+  quantity that the run holds.
+- its mean and sd.
+
+In the tables, `γ species` is the `gamma` of the species tree, and `μν species` and `vν species`
+are its `mean_log_nu` and `var_log_nu`.
+
+The Android app and the web app render the layout and update the routine report in place. The iOS
+app shows plain text and separate messages.
 
 A message that does not arrive is logged as a warning, and the chain goes on.
 `ACOL_NTFY_SERVER` replaces `https://ntfy.sh` with another server.

@@ -1,9 +1,7 @@
 #pragma once
 
-#include "diagnostics/TRecorder.h"
 #include "report.h"
 #include <string>
-#include <vector>
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 
 /// Where the notifications go, and under which name.
@@ -23,12 +21,6 @@ class TNtfyNotifier {
 private:
 	TNtfySettings _settings;
 
-	void _send_report(std::string_view phase, const diagnostics::TReport &report, int priority,
-	                  const std::string &tag) const;
-
-	/// Body shared by the three parameter notifications: one line per monitored quantity.
-	[[nodiscard]] static std::string _format_param_stats(const diagnostics::TReport &report);
-
 public:
 	explicit TNtfyNotifier(TNtfySettings settings);
 
@@ -37,10 +29,4 @@ public:
 	/// Sends `message`, and does nothing without a topic. A send that fails or that the server
 	/// rejects is logged as a warning. It is not retried, and it never throws.
 	void send(const report::TMessage &message) const;
-
-	void notify_burnin_round(size_t total_rounds, const diagnostics::TReport &report) const;
-
-	void notify_burnin_finished(const diagnostics::TReport &report) const;
-
-	void notify_mcmc_finished(const diagnostics::TReport &report) const;
 };

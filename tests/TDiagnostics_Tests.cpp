@@ -290,3 +290,20 @@ TEST(Recorder, the_file_has_a_row_per_report_and_monitored_quantity) {
 }
 
 } // namespace
+
+TEST(Diagnostics, trend_is_the_mean_of_eight_consecutive_blocks) {
+	std::vector<double> values(16);
+	for (size_t i = 0; i < values.size(); ++i) { values[i] = static_cast<double>(i); }
+
+	const auto summary = diagnostics::summarize(values, TKind::field_count, TPhase::burnin);
+
+	EXPECT_EQ(summary.trend, (std::vector<double>{0.5, 2.5, 4.5, 6.5, 8.5, 10.5, 12.5, 14.5}));
+}
+
+TEST(Diagnostics, short_series_has_one_trend_point_per_value_and_one_value_none) {
+	const std::vector<double> values{3.0, 1.0, 2.0};
+	EXPECT_EQ(diagnostics::summarize(values, TKind::field_count, TPhase::burnin).trend, values);
+
+	const std::vector<double> one{3.0};
+	EXPECT_TRUE(diagnostics::summarize(one, TKind::field_count, TPhase::burnin).trend.empty());
+}

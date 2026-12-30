@@ -60,6 +60,18 @@ std::vector<double> normal_scores_of_halves(std::span<const double> values) {
 	return scores;
 }
 
+std::vector<double> block_means(std::span<const double> values) {
+	const size_t n_blocks = std::min(trend_points, values.size());
+	std::vector<double> means;
+	means.reserve(n_blocks);
+	for (size_t i = 0; i < n_blocks; ++i) {
+		const size_t first = i * values.size() / n_blocks;
+		const size_t end   = (i + 1) * values.size() / n_blocks;
+		means.push_back(moments(values.subspan(first, end - first)).mean);
+	}
+	return means;
+}
+
 std::optional<double> split_rhat(std::span<const double> values) {
 	const std::vector<double> scores = normal_scores_of_halves(values);
 	const size_t half                = scores.size() / 2;
@@ -163,6 +175,7 @@ TSummary summarize(std::span<const double> values, TKind kind, TPhase phase) {
 
 	const auto n_steps = static_cast<double>(values.size() - 1);
 	summary.sd         = std::sqrt(all.sum_of_squares / n_steps);
+	summary.trend      = block_means(values);
 	if (kind == TKind::scalar_parameter) {
 		summary.move_rate     = static_cast<double>(n_moves) / n_steps;
 		summary.barely_moving = *summary.move_rate < min_move_rate;
