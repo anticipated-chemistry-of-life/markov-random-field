@@ -350,8 +350,13 @@ Each title starts with the run name, `rosaceae / tau-0.1` for the launch above. 
 - the mean and sd of each monitored quantity after each burn-in round, after the burn-in and at the
   end.
 
-A message that does not arrive is logged as a warning, and the chain goes on.
-`ACOL_NTFY_SERVER` replaces `https://ntfy.sh` with another server.
+If `acol` fails or is killed, for instance by a segmentation fault or for lack of memory,
+`launch` sends a high-priority alert, `rosaceae / tau-0.1 · crashed`. It gives the exit status or
+the signal, and the last line of the log if there is one. Stopping a launch with Ctrl-C, a refused
+launch and a failed build send nothing. A bare `acol infer` sends no crash alert.
+
+A message that does not arrive is logged as a warning, and changes neither the chain nor the exit
+status of `launch`. `ACOL_NTFY_SERVER` replaces `https://ntfy.sh` with another server.
 
 A run outside `launch` takes `--ntfy_topic`, and optionally `--ntfy_server`, `--run_name` (default:
 the output prefix) and `--run_id` (default: a new one), which keeps the notifications of two runs
