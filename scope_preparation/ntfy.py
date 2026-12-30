@@ -1,5 +1,6 @@
 """Send messages to an ntfy server, in the JSON form that `acol` sends too."""
 
+import contextlib
 import http.client
 import json
 import sys
@@ -66,4 +67,6 @@ def _send(failed: str, server: str, path: str, **request) -> None:
         failure = f"HTTP status {error.code}"
     except (OSError, ValueError, http.client.HTTPException) as error:
         failure = str(error)
-    print(f"WARNING: {failed}: {failure}", file=sys.stderr)
+    # A closed terminal takes no warning, and that must not end the launch.
+    with contextlib.suppress(OSError):
+        print(f"WARNING: {failed}: {failure}", file=sys.stderr, flush=True)
