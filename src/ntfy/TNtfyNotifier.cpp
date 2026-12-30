@@ -6,8 +6,33 @@
 #include <uuid.h>
 
 #include <random>
+#include <thread>
 
 using json = nlohmann::json;
+
+namespace {
+
+/// ntfy.sh stores a scheduled message up to about a second after it accepts it. Until then, a
+/// cancellation does not find the message.
+constexpr std::chrono::seconds settle_time{3};
+
+/// Makes one request to `server`. Returns why it failed, or nothing if it succeeded. It never
+/// throws, because the chain must go on whatever happens here.
+template<typename Request> std::string failure_of(const std::string &server, Request request) {
+	try {
+		httplib::Client client(server);
+		client.set_connection_timeout(5);
+		client.set_read_timeout(10);
+		const auto result = request(client);
+		if (!result) { return httplib::to_string(result.error()); }
+		if (result->status < 200 || result->status >= 300) {
+			return "HTTP status " + std::to_string(result->status);
+		}
+	} catch (const std::exception &error) { return error.what(); }
+	return {};
+}
+
+} // namespace
 
 TNtfyNotifier::TNtfyNotifier(TNtfySettings settings) : _settings(std::move(settings)) {
 	if (_settings.topic.empty()) {
@@ -32,9 +57,7 @@ TNtfyNotifier::TNtfyNotifier(TNtfySettings settings) : _settings(std::move(setti
 void TNtfyNotifier::send(const report::TMessage &message) const {
 	if (_settings.topic.empty()) { return; }
 
-	// The chain must go on whatever happens here.
-	std::string failure;
-	try {
+	const auto failure = failure_of(_settings.server, [&](httplib::Client &client) {
 		json payload;
 		payload["topic"]    = _settings.topic;
 		payload["title"]    = message.title;
@@ -45,21 +68,33 @@ void TNtfyNotifier::send(const report::TMessage &message) const {
 		if (!message.sequence.empty()) {
 			payload["sequence_id"] = _settings.run_id + "-" + message.sequence;
 		}
-
-		httplib::Client client(_settings.server);
-		client.set_connection_timeout(5);
-		client.set_read_timeout(10);
-		const auto result = client.Post("/", payload.dump(), "application/json");
-		if (!result) {
-			failure = httplib::to_string(result.error());
-		} else if (result->status < 200 || result->status >= 300) {
-			failure = "HTTP status " + std::to_string(result->status);
+		if (message.delay.count() > 0) {
+			payload["delay"] = std::to_string(message.delay.count()) + "s";
 		}
-	} catch (const std::exception &error) { failure = error.what(); }
+		return client.Post("/", payload.dump(), "application/json");
+	});
+	// Also after a failure: the server may hold the message even if its answer got lost.
+	if (message.delay.count() > 0) { _scheduled_at = std::chrono::steady_clock::now(); }
 
 	if (!failure.empty()) {
 		coretools::instances::logfile().warning("Notification '", message.title,
 		                                        "' was not delivered to ", _settings.server, ": ",
+		                                        failure);
+	}
+}
+
+void TNtfyNotifier::cancel(std::string_view sequence) const {
+	if (!_scheduled_at) { return; }
+	std::this_thread::sleep_until(*_scheduled_at + settle_time);
+
+	const std::string id = _settings.run_id + "-" + std::string(sequence);
+	const auto failure   = failure_of(_settings.server, [&](httplib::Client &client) {
+		return client.Delete("/" + _settings.topic + "/" + id);
+	});
+
+	if (!failure.empty()) {
+		coretools::instances::logfile().warning("The scheduled notification '", id,
+		                                        "' was not cancelled at ", _settings.server, ": ",
 		                                        failure);
 	}
 }

@@ -196,6 +196,7 @@ void TDataModel::update_markov_field() {
 		_reported_sampling_iterations = report->iterations;
 		_notifier.send(report::routine(_notifier.run_name(), *report, _chain_length(),
 		                               _seconds_per_iteration));
+		_notifier.send(report::went_silent(_notifier.run_name(), _latest_report_interval));
 	}
 }
 
@@ -335,6 +336,9 @@ void TDataModel::burninHasFinished() {
 	if (const auto *report = _recorder.end_burnin()) {
 		_notifier.send(report::burnin_finished(_notifier.run_name(), *report, _chain_length(),
 		                                       _seconds_per_iteration));
+		_notifier.send(report::went_silent_after_burnin(_notifier.run_name(),
+		                                                _latest_report_interval,
+		                                                _seconds_per_iteration, _chain_length()));
 	}
 	// Sampling starts next.
 	_lap_start = std::chrono::steady_clock::now();
@@ -349,6 +353,7 @@ void TDataModel::oneBurninHasFinished() {
 		if (report->burnin_round < chain.burnin_rounds) {
 			_notifier.send(
 			    report::routine(_notifier.run_name(), *report, chain, _seconds_per_iteration));
+			_notifier.send(report::went_silent(_notifier.run_name(), _latest_report_interval));
 		}
 	}
 }

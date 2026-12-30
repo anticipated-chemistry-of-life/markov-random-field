@@ -34,6 +34,9 @@ if "infer" in sys.argv:
     if "FAKE_CTRL_C" in os.environ:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         os.killpg(0, signal.SIGINT)
+elif "FAKE_CTRL_C_IN_BUILD" in os.environ:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    os.killpg(0, signal.SIGINT)
 status = int(os.environ.get(status, "0"))
 if status < 0:
     if -status != signal.SIGKILL:
@@ -333,6 +336,11 @@ class _Ntfy(BaseHTTPRequestHandler):
         self.send_response(self.server.status)
         self.end_headers()
 
+    def do_DELETE(self):
+        self.server.cancellations.append(self.path)
+        self.send_response(self.server.status)
+        self.end_headers()
+
     def log_message(self, *arguments):
         pass
 
@@ -343,6 +351,9 @@ def ntfy(launch, monkeypatch):
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Ntfy)
     server.messages = []
+    server.cancellations = []
+    # The pause for ntfy to store a scheduled message, which the local server does not need.
+    monkeypatch.setattr("scope_preparation.ntfy.SETTLE_SECONDS", 0)
     server.status = 200
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -425,11 +436,27 @@ def test_a_long_or_undecodable_last_line_keeps_the_alert_within_the_limit(
     assert len(alert["message"].encode()) < 4096
 
 
+def _silent_alert(launch) -> str:
+    """The sequence id of the alert that `acol` of the latest launch schedules."""
+    return f"{_options(launch.calls()[-1])['--run_id']}-silent"
+
+
+def test_a_crash_alert_replaces_the_went_silent_alert(launch, ntfy):
+    launch("rosaceae", "--launch", "pilot", FAKE_ACOL_STATUS="3")
+
+    [alert] = ntfy.messages
+    assert alert["sequence_id"] == _silent_alert(launch)
+    assert "delay" not in alert
+    assert ntfy.cancellations == []
+
+
 def test_a_successful_launch_sends_no_alert(launch, ntfy):
     result = launch("rosaceae", "--launch", "pilot")
 
     assert result.exit_code == 0, result.output
     assert ntfy.messages == []
+    # `acol` cancels its own alert.
+    assert ntfy.cancellations == []
 
 
 def test_a_failed_build_and_a_refused_launch_send_nothing(launch, ntfy):
@@ -491,7 +518,7 @@ def _launch_in_its_own_process_group(launch, **fake) -> subprocess.CompletedProc
 
 # `acol` dies by the interrupt, or fails before `launch` handles its own.
 @pytest.mark.parametrize("status", [-signal.SIGINT, -signal.SIGABRT, 1])
-def test_ctrl_c_sends_nothing(launch, ntfy, status):
+def test_ctrl_c_cancels_the_went_silent_alert_and_sends_no_alert(launch, ntfy, status):
     result = _launch_in_its_own_process_group(
         launch, FAKE_CTRL_C="1", FAKE_ACOL_STATUS=str(status)
     )
@@ -499,10 +526,42 @@ def test_ctrl_c_sends_nothing(launch, ntfy, status):
     assert result.returncode == 1, result.stderr
     assert "Aborted" in result.stderr
     assert ntfy.messages == []
+    assert ntfy.cancellations == [f"/my-topic/{_silent_alert(launch)}"]
 
 
-def test_an_acol_that_is_interrupted_alone_sends_nothing(launch, ntfy):
+def test_an_acol_that_is_interrupted_alone_only_cancels(launch, ntfy):
     result = launch("rosaceae", FAKE_ACOL_STATUS=str(-signal.SIGINT))
 
     assert result.exit_code == 1
     assert ntfy.messages == []
+    assert ntfy.cancellations == [f"/my-topic/{_silent_alert(launch)}"]
+
+
+def test_ctrl_c_during_the_build_sends_nothing(launch, ntfy):
+    result = _launch_in_its_own_process_group(launch, FAKE_CTRL_C_IN_BUILD="1")
+
+    assert result.returncode == 1, result.stderr
+    assert "Aborted" in result.stderr
+    assert (ntfy.messages, ntfy.cancellations) == ([], [])
+
+
+def test_ctrl_c_without_a_topic_sends_nothing(launch, ntfy):
+    launch.env["ACOL_NTFY_TOPIC"] = None
+
+    result = _launch_in_its_own_process_group(
+        launch, FAKE_CTRL_C="1", FAKE_ACOL_STATUS=str(-signal.SIGINT)
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert (ntfy.messages, ntfy.cancellations) == ([], [])
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_a_rejected_cancellation_is_a_warning(launch, ntfy, status):
+    ntfy.status = status
+
+    result = launch("rosaceae", FAKE_ACOL_STATUS=str(-signal.SIGINT))
+
+    assert result.exit_code == 1
+    assert "WARNING" in result.output
+    assert f"HTTP status {status}" in result.output

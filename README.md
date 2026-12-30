@@ -352,6 +352,7 @@ Each title starts with the run name, `rosaceae / tau-0.1` for the launch above. 
 | Routine report | each burn-in round but the last; each tenth of sampling but the last | low | one per run, updated in place |
 | Burn-in finished | after the last round, in place of that round's report | default; high if anything is flagged | its own |
 | Finished | after the output files are written | default; high if anything is flagged | its own |
+| Went silent | no report for three report intervals | high | scheduled on the server |
 
 The start message gives the size of the trees, the data, the chain length, the seed and the commit.
 Each other message names the flagged quantities first, then the time left, from the speed of the
@@ -372,7 +373,16 @@ app shows plain text and separate messages.
 If `acol` fails or is killed, for instance by a segmentation fault or for lack of memory,
 `launch` sends a high-priority alert, `rosaceae / tau-0.1 · crashed`. It gives the exit status or
 the signal, and the last line of the log if there is one. Stopping a launch with Ctrl-C, a refused
-launch and a failed build send nothing. A bare `acol infer` sends no crash alert.
+launch and a failed build send no message. A bare `acol infer` sends no crash alert.
+
+**Went silent** tells you that the machine died or lost its network. ntfy holds it as a scheduled
+message. Each routine report and the burn-in finished report schedule it again, three times the
+latest report interval ahead, but at least 10 seconds and at most 3 days. After the last burn-in
+round, the next report is a tenth of sampling. That alert therefore waits three times the longer of
+the latest interval and the expected time of that tenth. A run that finishes cancels the alert, and
+the crash alert replaces it. Stopping a launch with Ctrl-C cancels it. A bare `acol infer` that is
+stopped or crashes leaves it, so it arrives. There is no alert before the first report. ntfy.sh
+needs a moment to store a scheduled message, so a cancellation can wait 3 seconds.
 
 A message that does not arrive is logged as a warning, and changes neither the chain nor the exit
 status of `launch`. `ACOL_NTFY_SERVER` replaces `https://ntfy.sh` with another server.

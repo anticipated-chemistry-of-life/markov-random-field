@@ -149,28 +149,48 @@ def _last_log_line(path: Path) -> str | None:
     return None
 
 
-def _alert_crash(run_name: str, failure: _CommandFailed, log: Path) -> None:
-    """Tell the topic that `acol` crashed. Without a topic, nothing is sent.
+def _silent_alert(notification: dict[str, str]) -> str:
+    """The sequence id of the "went silent" alert, which `acol` schedules (src/ntfy/report.h)."""
+    return f"{notification['run_id']}-silent"
+
+
+def _cancel_silent_alert(notification: dict[str, str]) -> None:
+    """Delete the "went silent" alert of an `acol` that the user stopped."""
+    if not notification:
+        return
+    print("Cancelling the 'went silent' alert.", flush=True)
+    time.sleep(ntfy.SETTLE_SECONDS)
+    ntfy.cancel(
+        notification["ntfy_server"],
+        notification["ntfy_topic"],
+        _silent_alert(notification),
+    )
+
+
+def _alert_crash(
+    notification: dict[str, str], failure: _CommandFailed, log: Path
+) -> None:
+    """Tell the topic that `acol` crashed. Without a topic, nothing is sent. The alert
+    replaces the "went silent" alert.
 
     `launch` does this and not `acol`, which cannot report a segmentation fault or an
     out-of-memory kill.
     """
-    topic = settings.ntfy_topic()
-    # An interrupt is the user stopping the launch, not a crash. Ctrl-C also reaches `launch`,
-    # which may see that `acol` ended before it sees its own interrupt.
-    if topic is None or failure.status == -signal.SIGINT:
+    if not notification:
         return
     body = failure.summary
     line = _last_log_line(log)
     if line is not None:
         body += f"\nLast log line: {line}"
+    time.sleep(ntfy.SETTLE_SECONDS)
     ntfy.publish(
-        settings.ntfy_server(),
-        topic,
-        title=f"{run_name} · crashed",
+        notification["ntfy_server"],
+        notification["ntfy_topic"],
+        title=f"{notification['run_name']} · crashed",
         message=body,
         priority=ntfy.HIGH_PRIORITY,
         tags=["rotating_light"],
+        sequence_id=_silent_alert(notification),
     )
 
 
@@ -183,6 +203,7 @@ def acol_arguments(
     seed: int | None,
     tau: float | None,
     rho: float | None,
+    notification: dict[str, str],
 ) -> list[str]:
     """The arguments of `acol`. Every path is absolute, because `acol` records them.
 
@@ -205,7 +226,7 @@ def acol_arguments(
         # Without these two, `acol` takes every core and draws its own seed.
         "numThreads": threads,
         "fixedSeed": seed,
-        **_notification_options(inference, launch_directory.name),
+        **notification,
     }
     arguments = ["infer"]
     for name, value in options.items():
@@ -250,8 +271,17 @@ def launch(
         directory.rmdir()
         raise
 
+    notification = _notification_options(inference, directory.name)
     arguments = acol_arguments(
-        inference, directory, prepared["epsilon"], iterations, threads, seed, tau, rho
+        inference,
+        directory,
+        prepared["epsilon"],
+        iterations,
+        threads,
+        seed,
+        tau,
+        rho,
+        notification,
     )
     settings.write_json(
         directory / settings.LAUNCH_RECORD,
@@ -267,10 +297,19 @@ def launch(
     )
     print(f"Launching in {directory}", flush=True)
     try:
-        _pixi_run(str(acol), *arguments, cwd=directory)
-    except _CommandFailed as failure:
-        log = directory / f"{settings.OUTPUT_PREFIX}.log"
-        _alert_crash(_run_name(inference, directory.name), failure, log)
+        try:
+            _pixi_run(str(acol), *arguments, cwd=directory)
+        except _CommandFailed as failure:
+            # An interrupt is the user stopping the launch, not a crash. Ctrl-C also reaches
+            # `launch`, which may see that `acol` ended before it sees its own interrupt.
+            if failure.status == -signal.SIGINT:
+                _cancel_silent_alert(notification)
+            else:
+                log = directory / f"{settings.OUTPUT_PREFIX}.log"
+                _alert_crash(notification, failure, log)
+            raise
+    except KeyboardInterrupt:
+        _cancel_silent_alert(notification)
         raise
     print(f"Finished {directory}")
     return directory
